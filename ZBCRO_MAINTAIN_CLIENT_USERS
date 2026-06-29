@@ -1,0 +1,68 @@
+************************************************************************
+* OBJECT ID               :BCRO_3
+* PROGRAM TITLE   : MAINTAIN Client users
+* MODULE                  : BASIS
+* PROGRAM TYPE    :EXECUTEABLE
+* INPUT                       :
+* OUTPUT                   : modify client users info
+* CREATED BY          : GURINDER S SARAN
+* CREATION DATE   : 02.02.2025
+*-----------------------------------------------------------------------------------------------------------
+* DESCRIPTION         : Report ZBCRO_MAINTAIN_CLIENT_USERS
+*&---------------------------------------------------------------------*
+*
+*&---------------------------------------------------------------------*
+REPORT zbcro_maintain_client_users LINE-SIZE 120 LINE-COUNT 40 .
+*define table work areas
+data: zls_usr02_1 type usr02.   "source client
+data: zls_usr02_2 type usr02.   "Target Client
+data: zls_usr02_t type usr02.   "Data transfer
+
+parameters p_uname1 type usr02-bname.    "user name
+parameters p_mandt1 type sy-mandt.    "Source mandt
+parameters p_mandt2 type sy-mandt.    "Target mandt
+parameters modify(1) TYPE c.
+
+
+
+*start of selection event started
+START-OF-SELECTION.
+*CHECK TCODE AUTHRORIZATION
+AUTHORITY-CHECK OBJECT 'ZHSL'
+   ID 'TCD' FIELD 'ZTCDBCRUCLIENT'.
+  IF sy-subrc <> 0.
+    MESSAGE e398(00) WITH 'You do not have authorization'.
+  ENDIF.
+
+select single * from usr02 client specified into zls_usr02_1 where bname eq p_uname1 and mandt = p_mandt1.
+if sy-subrc = 0.
+  select single * from usr02 client specified into zls_usr02_2 where bname eq p_uname1 and mandt = p_mandt2.
+  if sy-subrc <> 0.
+      write: / 'User does not exist in target client'.
+  else.
+      zls_usr02_t = zls_usr02_1.
+      zls_usr02_t-mandt = p_mandt2.
+      zls_usr02_t-uflag = '0'.
+*modify usr02 client specified from zls_usr02_t.
+*write sy-subrc.
+*zls_usr02_t = zls_usr02_2.
+*zls_usr02_t-mandt = p_mandt1.
+    if modify = 'X'.
+        modify usr02 client specified from zls_usr02_t.
+        IF SY-SUBRC = 0.
+            WRITE: / 'Password changed.in target client'.
+        ELSE.
+            WRITE: / 'Unable to Password in target client'.
+        endif.
+    else.
+      Write: / 'Testing successfully'.
+   endif.
+   endif.
+else.
+      Write: / 'User does not exist in Source Client'.
+endif.
+*end of selection event.
+END-OF-SELECTION.
+*top of page event started.
+TOP-OF-PAGE.
+*** The end of program

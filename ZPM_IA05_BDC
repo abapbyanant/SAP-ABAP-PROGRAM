@@ -1,0 +1,881 @@
+*&---------------------------------------------------------------------*
+*& Report ZPM_IA05_BDC
+*&---------------------------------------------------------------------*
+*&
+*&---------------------------------------------------------------------*
+REPORT ZPM_IA05_BDC.
+
+TYPE-POOLS: truxs,slis.
+TABLES :rc271,plkod.
+
+TYPES: BEGIN OF ty_itab1,
+         seq(003) ,
+         plnnr(008),
+         profidnetz_002(007),
+* data element: CP_STTAG
+         sttag_003(010),
+* data element: PLNAL
+         plnal_004(002),
+* data element: PLANTEXT
+         ktext_005(040),
+* data element: WERKS_D
+         werks_006(004),
+* data element: ARBPL
+         arbpl_007(008),
+* data element: WERKS_D
+         werks_008(004),
+* data element: PLN_VERWE
+         verwe_009(003),
+         vagrp(003),
+* data element: PLNST
+         statu_010(003),
+* data element: STRAT
+         strat_011(006),
+*        SEQ(003) ,
+         mat(001),
+* data element: VORNR
+         vornr(004),
+* data element: UVORN
+         uvorn(004),
+         "ADDED BY DEEPAK ARYA ON 08.06.2018
+
+         arbpl(008),
+* data element: WERKS_D
+         werks(004),
+
+         "ADDED CLOSED BY DEEPAK ARYA ON 08.06.2018
+
+         steuc(016),
+         ltxa1_02_025(040),  "TEST
+         txline              TYPE string,
+* data element: ARBEIT
+         arbei_02_026(009),
+         arbeh(003),
+         anzzl_01_022(003),
+* data element: XFLAG
+         flg_sel(003),
+         idnrk(018),
+         qty(002),
+         sakto(010),
+         matkl(009),
+         ekgrp(003),
+         lifnr(010),
+         ekorg(004),
+         ktext1(040),
+         menge1(002),
+         meins1(002),
+         tbtwr(014),
+         w(001),
+* data element: XFLAG
+         b(001),
+         q(001),
+         f(001),
+         usr00(020),
+         usr01(020),
+         h(001),
+         y(001),
+         fn1(001),
+         fn2(001),
+         fn3(001),
+       END OF ty_itab1.
+
+*DATA:   MESSTAB LIKE BDCMSGCOLL OCCURS 0 WITH HEADER LINE.
+DATA:bdcdata LIKE bdcdata OCCURS  0 WITH HEADER LINE.
+DATA   : messtab        LIKE bdcmsgcoll OCCURS 0 WITH HEADER LINE,
+         wa_messtab     LIKE bdcmsgcoll,
+         itreurn        LIKE  bdcmsgcoll OCCURS 0 WITH HEADER LINE,
+         c_counter      TYPE string, counter(2) TYPE n,  num(2),
+         c_counter1     TYPE string, counter1(2) TYPE n,
+         c_counter2     TYPE string, counter2(2) TYPE n, counter3(2) TYPE n, c_counter3 TYPE string,
+         countup(2)     TYPE n,
+         c_ltxa1(15),
+         c_arbei(15),
+         c_arbeh(15),
+         c_anzll(15),
+         c_anzzl(15),
+         c_mark01(20),
+         c_vornr(20),
+         c_menge(20),
+         c_idnrk(20),
+         c_uvorn(20),
+         c_arbpl(20),"ADDED BY DEEPAK ARYA ON 08.06.2018
+         c_werks(20),"ADDED BY DEEPAK ARYA ON 08.06.2018
+         c_steuc(20),
+         c_mark1(20),
+         c_mark2(20),
+         c_mark3(20),
+         c_mark4(20),
+         c_mark5(20),
+         c_mark6(20),
+         c_mark7(20),
+         c_mark8(20),
+         c_mark9(20),
+         c_sakto(20),
+         c_matkl(20),
+         c_ekgrp(20),
+         c_lifnr(20),
+         c_ekorg(20),
+         c_meins(20),
+         c_ktext1(20),
+         c_menge1(20),
+         c_meins1(20),
+         c_tbtwr(20),
+*C_LTXA1(20),
+         c_flg_sel(20),
+         c_flg_selt(20),
+         c_flg_seld(20),
+         flag(1)        TYPE c,
+         flag1(1)       TYPE c,
+         flag2(1)       TYPE c,
+         flagc(1)       TYPE c,
+         c_usr00(15),
+         c_usr01(15),
+         c_txline(100)  TYPE c,
+         c_txtkz(15)    TYPE c,
+         lv_len         TYPE i,
+         count          TYPE string,
+         sno            TYPE i.
+
+DATA: it_text_tab TYPE TABLE OF  ztext_tab, "TY_text_tab,
+      wa_text_tab TYPE ztext_tab.
+
+DATA: gt_fieldcat TYPE slis_t_fieldcat_alv.
+DATA: gs_fieldcat TYPE slis_fieldcat_alv.
+DATA: gs_layout TYPE slis_layout_alv.
+
+DATA: it_raw TYPE truxs_t_text_data.  "work table for excel upload
+
+DATA: itab1 TYPE TABLE OF ty_itab1,
+      wtab1 TYPE ty_itab1,
+      itab  TYPE TABLE OF ty_itab1,
+      wtab  TYPE ty_itab1.
+
+
+SELECTION-SCREEN BEGIN OF  BLOCK bk1 WITH FRAME TITLE TEXT-100.
+PARAMETERS: p_file TYPE  rlgrap-filename,
+            mode   TYPE ctu_mode.
+SELECTION-SCREEN END OF BLOCK bk1.
+
+
+AT SELECTION-SCREEN ON VALUE-REQUEST  FOR p_file.
+  CALL FUNCTION 'F4_FILENAME'
+    EXPORTING
+      field_name = 'P_FILE'
+    IMPORTING
+      file_name  = p_file.
+
+
+
+START-OF-SELECTION.
+
+**********Uploading excel data into internal table************
+
+  CALL FUNCTION 'TEXT_CONVERT_XLS_TO_SAP'
+    EXPORTING
+*     I_FIELD_SEPERATOR    =
+      i_line_header        = 'X'
+      i_tab_raw_data       = it_raw       " WORK TABLE
+      i_filename           = p_file
+    TABLES
+      i_tab_converted_data = itab1     "ACTUAL DATA
+    EXCEPTIONS
+      conversion_failed    = 1
+      OTHERS               = 2.
+
+
+  IF sy-subrc <> 0.
+    MESSAGE  ID sy-msgid TYPE sy-msgty NUMBER sy-msgno
+            WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4.
+  ENDIF.
+
+  IF itab1 IS INITIAL.
+    MESSAGE 'NO DATA ' TYPE 'E'.
+  ELSE.
+    "*SORT ITAB1 ASCENDING BY SEQ VORNR UVORN .
+    itab = itab1.
+    DELETE itab WHERE profidnetz_002 IS INITIAL.
+  ENDIF.
+
+  LOOP AT itab INTO wtab.
+
+
+    PERFORM bdc_dynpro      USING 'SAPLCPDI' '3001'.
+    PERFORM bdc_field       USING 'BDC_CURSOR'
+                                  'RC271-PROFIDNETZ'.
+    PERFORM bdc_field       USING 'BDC_OKCODE'
+                                  '/00'.
+
+    PERFORM bdc_field       USING 'RC271-PLNNR'
+                                  wtab-plnnr.
+    PERFORM bdc_field       USING 'RC271-PROFIDNETZ'
+                                  wtab-profidnetz_002.
+    PERFORM bdc_field       USING 'RC271-STTAG'
+                                  wtab-sttag_003.
+    PERFORM bdc_dynpro      USING 'SAPLCPDA' '3010'.
+    PERFORM bdc_field       USING 'BDC_CURSOR'
+                                  'PLKOD-STRAT'.
+    PERFORM bdc_field       USING 'BDC_OKCODE'
+                                  '/00'.
+    PERFORM bdc_field       USING 'PLKOD-PLNAL'
+                                  wtab-plnal_004.
+    PERFORM bdc_field       USING 'PLKOD-KTEXT'
+                                  wtab-ktext_005.
+    PERFORM bdc_field       USING 'PLKOD-WERKS'
+                                  wtab-werks_006.
+    PERFORM bdc_field       USING 'RCR01-ARBPL'
+                                  wtab-arbpl_007.
+    PERFORM bdc_field       USING 'RCR01-WERKS'
+                                  wtab-werks_008.
+    PERFORM bdc_field       USING 'PLKOD-VERWE'
+                                  wtab-verwe_009.
+    PERFORM bdc_field       USING 'PLKOD-VAGRP'
+                                  wtab-vagrp.
+    PERFORM bdc_field       USING 'PLKOD-STATU'
+                                  wtab-statu_010.
+    PERFORM bdc_field       USING 'PLKOD-STRAT'
+                                  wtab-strat_011.
+
+    PERFORM bdc_dynpro      USING 'SAPLCPDA' '3010'.
+    PERFORM bdc_field       USING 'BDC_CURSOR'
+                                  'PLKOD-KTEXT'.
+    PERFORM bdc_field       USING 'BDC_OKCODE'
+                                  '=VOUE'.
+
+    counter = 1.
+    counter1 = 1.
+    counter2 = 1.
+    LOOP AT itab1 INTO wtab1 WHERE seq = wtab-seq.
+      CLEAR : c_ltxa1,
+            c_arbei,
+            c_arbeh,
+            c_anzzl,
+            c_mark01,
+            c_vornr,
+            c_uvorn,
+            c_flg_sel,
+            c_flg_seld,
+            c_vornr,
+            c_idnrk,
+            c_menge,
+            c_steuc.
+
+
+      IF counter = 18 .
+        flag = 'X'.
+        counter = 2 .
+      ENDIF.
+      IF counter1 > 18 .
+        flag1 = 'X'.
+        counter1 = 2 .
+      ENDIF.
+      IF counter2 > 18 .
+        flag2 = 'X'.
+        counter2 = 2 .
+      ENDIF.
+      c_counter = counter.
+      c_counter1 = counter1.
+      c_counter2 = counter2.
+
+
+*BREAK-POINT.
+      IF wtab1-mat = ''.
+
+        IF flag  = 'X'.
+
+          countup = countup + 1.
+          PERFORM bdc_dynpro      USING 'SAPLCPDI' '3400'.
+          PERFORM bdc_field USING 'BDC_OKCODE'
+          '=P+'.
+
+          CLEAR  : flag .
+        ENDIF.
+
+        PERFORM bdc_dynpro      USING 'SAPLCPDI' '3400'.
+
+        CONCATENATE 'PLPOD-ANZZL(' c_counter  INTO c_anzzl.
+        CONCATENATE c_anzzl ')' INTO  c_anzzl.
+        PERFORM bdc_field       USING 'BDC_CURSOR'
+                                      c_anzll.
+
+        PERFORM bdc_field       USING 'BDC_OKCODE'
+                                      '/00'.
+
+
+        CONCATENATE 'PLPOD-VORNR(' c_counter  INTO c_vornr.
+        CONCATENATE c_vornr ')' INTO c_vornr.
+        PERFORM bdc_field       USING c_vornr
+                                      wtab1-vornr.
+
+        CONCATENATE 'PLPOD-UVORN(' c_counter  INTO c_uvorn.
+        CONCATENATE c_uvorn ')' INTO c_uvorn.
+        PERFORM bdc_field       USING c_uvorn
+                                      wtab1-uvorn.
+        ""ADDED BY DEEPAK ARYA ON 08.06.2018
+        CONCATENATE 'PLPOD-ARBPL(' c_counter  INTO c_arbpl.
+        CONCATENATE c_arbpl ')' INTO c_arbpl.
+        PERFORM bdc_field       USING c_arbpl
+                                      wtab1-arbpl.
+
+        CONCATENATE 'PLPOD-WERKS(' c_counter  INTO c_werks.
+        CONCATENATE c_werks ')' INTO c_werks.
+        PERFORM bdc_field       USING c_werks
+                                      wtab1-werks.
+
+        ""ADDED CLOSED BY DEEPAK ARYA
+        CONCATENATE 'PLPOD-STEUC(' c_counter  INTO c_steuc.
+        CONCATENATE c_steuc ')' INTO c_steuc.
+        PERFORM bdc_field       USING c_steuc
+                                      wtab1-steuc.
+
+        CONCATENATE 'PLPOD-LTXA1(' c_counter  INTO c_ltxa1.
+        CONCATENATE c_ltxa1 ')' INTO c_ltxa1.
+
+        lv_len = strlen( wtab1-ltxa1_02_025 ).
+
+*        IF lv_len LT '40'.
+*        IF wtab1-txline IS INITIAL.
+        PERFORM BDC_FIELD       USING C_LTXA1
+
+                                      WTAB1-LTXA1_02_025.
+*       ENDIF.
+*       ENDIF.
+
+        CONCATENATE 'PLPOD-ARBEI(' c_counter  INTO c_arbei.
+        CONCATENATE c_arbei ')' INTO c_arbei.
+        PERFORM bdc_field       USING c_arbei
+                                      wtab1-arbei_02_026.
+
+
+
+        CONCATENATE 'PLPOD-ARBEH(' c_counter  INTO c_arbeh.
+        CONCATENATE c_arbeh ')' INTO c_arbeh.
+
+        PERFORM bdc_field       USING c_arbeh
+                                      wtab1-arbeh.
+
+        PERFORM bdc_field       USING c_anzzl
+                                      wtab1-anzzl_01_022.
+
+        CONCATENATE 'PLPOD-USR00(' c_counter  INTO c_usr00.
+        CONCATENATE c_usr00 ')' INTO c_usr00.
+        PERFORM bdc_field       USING c_usr00
+                                      wtab1-usr00.
+
+        CONCATENATE 'PLPOD-USR01(' c_counter  INTO c_usr01.
+        CONCATENATE c_usr01 ')' INTO c_usr01.
+        PERFORM bdc_field       USING c_usr01
+                                      wtab1-usr01.
+"------------------------------------------------------------------------add by sarita
+        IF wtab1-txline IS NOT INITIAL.
+*        IF lv_len GE '40'.
+*        IF wtab1-txline IS NOT INITIAL.
+        CONCATENATE 'RC270-TXTKZ(' c_counter INTO c_txtkz.
+        CONCATENATE c_txtkz ')' INTO c_txtkz.
+        PERFORM bdc_field       USING 'BDC_CURSOR'
+                                      c_txtkz."'RC270-TXTKZ(05)'.
+        PERFORM bdc_field       USING 'BDC_OKCODE'
+                                      '=PICK'.
+*        PERFORM bdc_field       USING 'RC27X-ENTRY_ACT'
+*                                      '1'.
+*
+*        PERFORM bdc_field       USING c_ltxa1
+*                                              wtab1-ltxa1_02_025.
+
+        lv_len = strlen( wtab1-ltxa1_02_025 ).
+*        IF wtab1-txline IS NOT INITIAL.
+*        IF lv_len GE '40'.
+
+         REFRESH : IT_TEXT_TAB.
+          CALL FUNCTION 'SOTR_SERV_STRING_TO_TABLE'
+            EXPORTING
+              text                = wtab1-txline
+              flag_no_line_breaks = 'X'
+              line_length         = 40
+              langu               = sy-langu
+            TABLES
+              text_tab            = it_text_tab.
+*          BREAK-POINT.
+*          LOOP AT it_text_tab INTO wa_text_tab.
+*
+*            sno = sno + 1.
+*
+*            IF SNO = 1.
+*              count = 3.
+*            ELSE.
+*              count = 3.
+*              count = count + 1.
+*            ENDIF.
+
+
+*
+*COUNT = COUNT + 1.
+          PERFORM bdc_dynpro      USING 'SAPLSTXX' '1100'.
+          LOOP AT it_text_tab INTO wa_text_tab.
+            sno = sno + 1.
+
+            IF sno = 1.
+              count = '02'.
+            ELSE.
+*              count = '03'.
+              count = count + 1.
+            ENDIF.
+
+            CONCATENATE 'RSTXT-TXLINE(' count INTO c_txline.
+            CONCATENATE c_txline ')' INTO c_txline.
+
+****            PERFORM bdc_field       USING 'BDC_CURSOR'
+****                                          'RSTXT-TXLINE(02)'.
+****            PERFORM bdc_field       USING 'BDC_OKCODE'
+****                                          '=EDNP'.
+****            PERFORM bdc_dynpro      USING 'SAPLSTXX' '1100'.
+****            PERFORM bdc_field       USING 'BDC_CURSOR'
+****                                          'RSTXT-TXLINE(03)'.
+****            PERFORM bdc_field       USING 'BDC_OKCODE'
+****                                          '=EDNP'.
+
+
+
+            PERFORM bdc_field       USING c_txline"'RSTXT-TXLINE(03)'
+*                              'DGHJKSG SDGAJKHSG SGJKSDG SDGJKSDG SDG'
+*                            & 'KJ'.
+                                         wa_text_tab." WTAB1-TXLINE.
+*perform bdc_dynpro      using 'SAPLSTXX' '1100'.
+*            PERFORM bdc_field       USING 'BDC_CURSOR'
+*                                          c_txline."'RSTXT-TXLINE(04)'.
+*            PERFORM bdc_field       USING 'BDC_OKCODE'
+*                                          '=EDNP'.
+*perform bdc_field       using 'RSTXT-TXLINE(04)'
+*                              'DGSKJHSDG SGKJSG SGKJJHKDFGHK;'.
+*perform bdc_dynpro      using 'SAPLSTXX' '1100'.
+*perform bdc_field       using 'BDC_CURSOR'
+*                              'RSTXT-TXLINE(05)'.
+*            PERFORM bdc_field       USING 'BDC_OKCODE'
+*                                          '=TXBA'.
+
+
+*CONCATENATE WTAB1-LTXA1_02_025 WTAB1-TXLINE INTO WTAB1-TXLINE.
+*perform bdc_field       using C_TXLINE"'RSTXT-TXLINE(02)'
+*                              WTAB1-TXLINE."'OP3.3 KJHKGDS SKGHKLSG SGKLHKEGH AGLKJ'
+
+            CLEAR: wa_text_tab.
+          ENDLOOP.
+          CLEAR: count,lv_len,sno,c_txline.
+
+           PERFORM bdc_field       USING 'BDC_OKCODE'
+                                          '=TXBA'.
+        ENDIF.
+*      ENDIF.
+"---------------------------------------------------------------------end by sarita
+
+      ELSEIF wtab1-mat  = 'X'.
+
+
+
+        PERFORM bdc_dynpro      USING 'SAPLCPDI' '3400'.
+
+        CONCATENATE 'PLPOD-ANZZL(' c_counter  INTO c_anzzl.
+        CONCATENATE c_anzzl ')' INTO  c_anzzl.
+
+        PERFORM bdc_field       USING 'BDC_CURSOR'
+                                      c_anzzl.
+
+        PERFORM bdc_field       USING 'BDC_OKCODE'
+                                      '/00'.
+
+        CONCATENATE 'PLPOD-VORNR(' c_counter  INTO c_vornr.
+        CONCATENATE c_vornr ')' INTO c_vornr.
+        PERFORM bdc_field       USING c_vornr
+                                      wtab1-vornr.
+
+        CONCATENATE 'PLPOD-UVORN(' c_counter  INTO c_uvorn.
+        CONCATENATE c_uvorn ')' INTO c_uvorn.
+        PERFORM bdc_field       USING c_uvorn
+                                      wtab1-uvorn.
+
+        CONCATENATE 'PLPOD-STEUC(' c_counter  INTO c_steuc.
+        CONCATENATE c_steuc ')' INTO c_steuc.
+        PERFORM bdc_field       USING c_steuc
+                                      wtab1-steuc.
+
+        CONCATENATE 'PLPOD-LTXA1(' c_counter  INTO c_ltxa1.
+        CONCATENATE c_ltxa1 ')' INTO c_ltxa1.
+        PERFORM bdc_field       USING c_ltxa1
+                                      wtab1-ltxa1_02_025.
+        CONCATENATE 'PLPOD-ARBEI(' c_counter  INTO c_arbei.
+        CONCATENATE c_arbei ')' INTO c_arbei.
+        PERFORM bdc_field       USING c_arbei
+                                      wtab1-arbei_02_026.
+
+
+        CONCATENATE 'PLPOD-ARBEH(' c_counter  INTO c_arbeh.
+        CONCATENATE c_arbeh ')' INTO c_arbeh.
+        PERFORM bdc_field       USING c_arbeh
+                                      wtab1-arbeh.
+
+        PERFORM bdc_field       USING c_anzzl
+                                      wtab1-anzzl_01_022.
+
+        CONCATENATE 'PLPOD-USR00(' c_counter  INTO c_usr00.
+        CONCATENATE c_usr00 ')' INTO c_usr00.
+        PERFORM bdc_field       USING c_usr00
+                                      wtab1-usr00.
+
+        CONCATENATE 'PLPOD-USR01(' c_counter  INTO c_usr01.
+        CONCATENATE c_usr01 ')' INTO c_usr01.
+        PERFORM bdc_field       USING c_usr01
+                                      wtab1-usr01.
+        """"""""""""""""""""'################     COMPONENT
+
+        PERFORM bdc_dynpro      USING 'SAPLCPDI' '3400'.
+
+        CONCATENATE 'PLPOD-VORNR(' c_counter  INTO c_vornr.
+        CONCATENATE c_vornr ')' INTO c_vornr.
+
+        PERFORM bdc_field       USING 'BDC_CURSOR'
+                                          c_vornr.
+
+        PERFORM bdc_field       USING 'BDC_OKCODE'
+                                      '=MAPM'.
+
+
+
+        IF wtab1-flg_sel IS NOT INITIAL.
+          counter3 = counter3 + 1.
+          CONCATENATE 'RC27X-FLG_SEL(' c_counter  INTO c_flg_sel.
+          CONCATENATE c_flg_sel ')' INTO c_flg_sel.
+
+
+
+          PERFORM bdc_field       USING c_flg_sel
+                                        wtab1-flg_sel.
+
+
+          c_flg_selt = c_flg_sel.
+
+        ENDIF.
+
+        PERFORM bdc_dynpro      USING 'SAPLCMDI' '3500'.
+
+        CONCATENATE 'RIHSTPX-MENGE(' c_counter1  INTO c_menge.
+        CONCATENATE c_menge ')' INTO c_menge.
+        PERFORM bdc_field       USING 'BDC_CURSOR'
+                                          c_menge.
+
+        PERFORM bdc_field       USING 'BDC_OKCODE'
+                                      '/00'.
+
+        CONCATENATE 'RIHSTPX-IDNRK(' c_counter1  INTO c_idnrk.
+        CONCATENATE c_idnrk ')' INTO c_idnrk.
+        PERFORM bdc_field       USING c_idnrk
+                                      wtab1-idnrk.
+
+        PERFORM bdc_field       USING c_menge
+                                      wtab1-qty.
+
+        PERFORM bdc_dynpro      USING 'SAPLCMDI' '3500'.
+        PERFORM bdc_field       USING 'BDC_CURSOR'
+                                          c_idnrk.
+        PERFORM bdc_field       USING 'BDC_OKCODE'
+                                      '=SVUE'.
+
+*                              WTAB1-STEUC.
+
+        PERFORM bdc_dynpro      USING 'SAPLCPDI' '3400'.
+        PERFORM bdc_field       USING 'BDC_OKCODE'
+                                    '/00'.
+        IF c_flg_selt IS NOT INITIAL.  " uncheked material
+          PERFORM bdc_field       USING c_flg_selt
+                                         ''.
+          flagc = ''.
+        ENDIF.
+
+        counter1 = counter1 + 1.
+
+
+      ELSEIF  wtab1-mat = 'Y'.
+
+
+        PERFORM bdc_dynpro      USING 'SAPLCPDI' '3400'.
+
+        CONCATENATE 'PLPOD-LTXA1(' c_counter  INTO c_ltxa1.
+        CONCATENATE c_ltxa1 ')' INTO c_ltxa1.
+
+        PERFORM bdc_field       USING 'BDC_CURSOR'
+                                          c_ltxa1.
+
+        PERFORM bdc_field       USING 'BDC_OKCODE'
+                                      '/00'.
+
+        CONCATENATE 'PLPOD-STEUS(' c_counter  INTO c_steuc.
+        CONCATENATE c_steuc ')' INTO c_steuc.
+
+        PERFORM bdc_field       USING c_steuc
+                                   wtab1-steuc.
+
+        PERFORM bdc_field       USING c_ltxa1
+                                   wtab1-ltxa1_02_025.
+
+        CONCATENATE 'PLPOD-SAKTO(' c_counter  INTO c_sakto.
+        CONCATENATE c_sakto ')' INTO c_sakto.
+        PERFORM bdc_field       USING c_sakto
+                                   wtab1-sakto.
+
+        CONCATENATE 'PLPOD-MATKL(' c_counter  INTO c_matkl.
+        CONCATENATE c_matkl ')' INTO c_matkl.
+        PERFORM bdc_field       USING c_matkl
+                                   wtab1-matkl.
+
+        CONCATENATE 'PLPOD-EKGRP(' c_counter  INTO c_ekgrp.
+        CONCATENATE c_ekgrp ')' INTO c_ekgrp.
+        PERFORM bdc_field       USING c_ekgrp
+                                   wtab1-ekgrp.
+
+        CONCATENATE 'PLPOD-LIFNR(' c_counter  INTO c_lifnr.
+        CONCATENATE c_lifnr ')' INTO c_lifnr.
+        PERFORM bdc_field       USING c_lifnr
+                                   wtab1-lifnr.
+
+
+        CONCATENATE 'PLPOD-EKORG(' c_counter  INTO c_ekorg.
+        CONCATENATE c_ekorg ')' INTO c_ekorg.
+        PERFORM bdc_field       USING c_ekorg
+                                   wtab1-ekorg.
+
+
+        PERFORM bdc_dynpro      USING 'SAPLMLSP' '0200'.
+        PERFORM bdc_field       USING 'BDC_OKCODE'
+                                   '/00'.
+
+        CONCATENATE 'ESLL-KTEXT1(' c_counter2  INTO c_ktext1.
+        CONCATENATE c_ktext1 ')' INTO c_ktext1.
+
+        CONCATENATE 'ESLL-MEINS(' c_counter2  INTO c_meins1.
+        CONCATENATE c_meins1 ')' INTO c_meins1.
+
+        PERFORM bdc_field       USING 'BDC_CURSOR'
+                                        c_meins1.
+
+        PERFORM bdc_field       USING c_ktext1
+                                    wtab1-ktext1.
+
+        CONCATENATE 'ESLL-MENGE(' c_counter2  INTO c_menge1.
+        CONCATENATE c_menge1 ')' INTO c_menge1.
+        PERFORM bdc_field       USING c_menge1
+                                    wtab1-menge1.
+
+        PERFORM bdc_field       USING c_meins1
+                                        wtab1-meins1.
+
+
+        PERFORM bdc_dynpro      USING 'SAPLMLSP' '0200'.
+        PERFORM bdc_field       USING 'BDC_OKCODE'
+                                   '/00'.
+
+        PERFORM bdc_field USING 'BDC_SUBSCR' 'SAPLMLSP' .
+
+        CONCATENATE 'ESLL-TBTWR(' c_counter2  INTO c_tbtwr.
+        CONCATENATE c_tbtwr ')' INTO c_tbtwr.
+
+        PERFORM bdc_field       USING 'BDC_CURSOR'
+                                        c_tbtwr.
+
+        PERFORM bdc_field       USING c_tbtwr
+                                 wtab1-tbtwr.
+
+        PERFORM bdc_dynpro      USING 'SAPLMLSP' '0200'.
+        PERFORM bdc_field       USING 'BDC_OKCODE'
+                                   '=ESB'.
+
+        PERFORM bdc_field       USING 'BDC_CURSOR'
+                                          c_ktext1.
+
+
+        counter2 = counter2 + 1.
+      ENDIF.
+
+
+
+      counter = counter + 1.
+    ENDLOOP.
+
+    DO  countup TIMES .
+      PERFORM bdc_dynpro      USING 'SAPLCPDI' '3400'.
+      PERFORM bdc_field USING 'BDC_OKCODE'
+      '=P-'.
+    ENDDO.
+
+
+    PERFORM bdc_dynpro      USING 'SAPLCPDI' '3400'.
+    PERFORM bdc_field       USING 'BDC_CURSOR'
+                                  'PLPOD-VORNR(03)'.
+    PERFORM bdc_field       USING 'BDC_OKCODE'
+                                  '=WPLT'.
+
+**
+    PERFORM bdc_dynpro      USING 'SAPLCPDI' '3600'.
+    PERFORM bdc_field       USING 'BDC_CURSOR'
+                                  'RIHSTRAT-MARK07(01)'.
+    PERFORM bdc_field       USING 'BDC_OKCODE'
+                                  '/00'.
+*                              '=BU'.
+
+
+    counter = 1.
+    counter1 = 1.
+    CLEAR : wtab1.
+
+    CLEAR : countup.
+
+    LOOP AT itab1 INTO wtab1 WHERE seq = wtab-seq.
+
+      countup =  countup + 1.
+      IF countup = 17.
+
+
+        PERFORM bdc_dynpro      USING 'SAPLCPDI' '3600'.
+        PERFORM bdc_field USING 'BDC_OKCODE'
+        '=P+'.
+
+        PERFORM bdc_dynpro      USING 'SAPLCPDI' '3600'.
+        PERFORM bdc_field       USING 'BDC_OKCODE'
+                                     '/00'.
+        counter  = 1.
+        countup  = 1.
+
+      ENDIF.
+
+      c_counter = counter.
+
+      CONCATENATE 'RIHSTRAT-MARK01(' c_counter  INTO c_mark1.
+      CONCATENATE c_mark1 ')' INTO c_mark1.
+      PERFORM bdc_field       USING c_mark1
+                                    wtab1-w.
+
+      CONCATENATE 'RIHSTRAT-MARK02(' c_counter  INTO c_mark2.
+      CONCATENATE c_mark2 ')' INTO c_mark2.
+      PERFORM bdc_field       USING c_mark2
+                                    wtab1-b.
+      CONCATENATE 'RIHSTRAT-MARK03(' c_counter  INTO c_mark3.
+      CONCATENATE c_mark3 ')' INTO c_mark3.
+      PERFORM bdc_field       USING c_mark3
+                                    wtab1-q.
+
+      CONCATENATE 'RIHSTRAT-MARK04(' c_counter  INTO c_mark4.
+      CONCATENATE c_mark4 ')' INTO c_mark4.
+      PERFORM bdc_field       USING c_mark4
+                                    wtab1-f.
+
+*concatenate 'RIHSTRAT-MARK05(' C_COUNTER  INTO C_MARK5.
+*              concatenate C_MARK5 ')' into C_MARK5.
+*perform bdc_field       using C_MARK5
+*                              wtab1-H.
+*
+*concatenate 'RIHSTRAT-MARK06(' C_COUNTER  INTO C_MARK6.
+*              concatenate C_MARK6 ')' into C_MARK6.
+*perform bdc_field       using C_MARK6
+*                              wtab1-Y.
+*
+*concatenate 'RIHSTRAT-MARK07(' C_COUNTER  INTO C_MARK7.
+*              concatenate C_MARK7 ')' into C_MARK7.
+*perform bdc_field       using C_MARK7
+*                              wtab1-FN1.
+*
+*concatenate 'RIHSTRAT-MARK08(' C_COUNTER  INTO C_MARK8.
+*              concatenate C_MARK8 ')' into C_MARK8.
+*perform bdc_field       using C_MARK8
+*                              wtab1-FN2.
+*
+*concatenate 'RIHSTRAT-MARK09(' C_COUNTER  INTO C_MARK9.
+*              concatenate C_MARK9 ')' into C_MARK9.
+*perform bdc_field       using C_MARK9
+*                              wtab1-FN3.
+
+      counter = counter + 1.
+
+    ENDLOOP.
+
+
+    PERFORM bdc_dynpro      USING 'SAPLCPDI' '3600'.
+    PERFORM bdc_field       USING 'BDC_CURSOR'
+                                  'RIHSTRAT-MARK07(01)'.
+    PERFORM bdc_field       USING 'BDC_OKCODE'
+                             '=BU'.
+
+*    BREAK-POINT.
+    CALL TRANSACTION 'IA05' USING bdcdata
+                         MODE   mode
+                         UPDATE 'S'
+                         MESSAGES INTO messtab.
+
+
+    LOOP AT messtab INTO wa_messtab WHERE msgtyp = 'S' AND msgid = 'CI' AND msgnr = '317' .
+      wa_messtab-dyname  = 'General List Created'.
+      APPEND wa_messtab TO itreurn.
+
+    ENDLOOP.
+
+    LOOP AT messtab INTO wa_messtab WHERE msgtyp = 'E' .
+      wa_messtab-dyname  = 'Error Comes'.
+      APPEND wa_messtab TO itreurn.
+
+    ENDLOOP.
+
+    REFRESH: bdcdata.
+    CLEAR : bdcdata, messtab.
+  ENDLOOP.
+
+  SORT  itreurn DESCENDING BY msgv1.
+  DELETE ADJACENT DUPLICATES FROM itreurn.
+*if itreurn IS NOT INITIAL.
+
+
+  gs_layout-zebra = 'X'.
+  gs_layout-colwidth_optimize = 'X'.
+  gs_layout-info_fieldname = 'COLOR'.
+
+  gs_fieldcat-fieldname = 'DYNAME'.
+  gs_fieldcat-tabname = 'ITRETURN'.
+  gs_fieldcat-seltext_m = 'Status'.
+  APPEND gs_fieldcat TO gt_fieldcat.
+  CLEAR: gs_fieldcat .
+
+  gs_fieldcat-fieldname = 'MSGV1'.
+  gs_fieldcat-tabname = 'ITRETURN'.
+  gs_fieldcat-seltext_m = 'N0. Generated'.
+  APPEND gs_fieldcat TO gt_fieldcat.
+  CLEAR: gs_fieldcat .
+
+
+  CALL FUNCTION 'REUSE_ALV_GRID_DISPLAY'
+    EXPORTING
+      i_callback_program = sy-repid
+*     I_STRUCTURE_NAME   = 'BDCMSGCOLL'
+      is_layout          = gs_layout
+      it_fieldcat        = gt_fieldcat
+    TABLES
+      t_outtab           = itreurn
+    EXCEPTIONS
+      program_error      = 1
+      OTHERS             = 2.
+  IF sy-subrc <> 0.
+    MESSAGE ID sy-msgid TYPE sy-msgty NUMBER sy-msgno
+            WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4.
+  ENDIF.
+
+
+*ENDIF.
+
+FORM bdc_dynpro USING program dynpro.
+  CLEAR bdcdata.
+  bdcdata-program  = program.
+  bdcdata-dynpro   = dynpro.
+  bdcdata-dynbegin = 'X'.
+  APPEND bdcdata.
+ENDFORM.                    "bdc_dynpro
+
+FORM bdc_field USING fnam fval.
+  CLEAR bdcdata.
+  bdcdata-fnam = fnam.
+  bdcdata-fval = fval.
+  APPEND bdcdata.
+ENDFORM.

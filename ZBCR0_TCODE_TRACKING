@@ -1,0 +1,69 @@
+REPORT ztcode_tracking.
+
+TABLES ztcode_track.
+
+DATA : it_tab      TYPE TABLE OF ztcode_track,
+       wa_tab      TYPE ztcode_track,
+       all_stats   TYPE stad_allstats,
+       protocol    TYPE TABLE OF sapwlminut,
+       rfc_returns TYPE TABLE OF sapwlsfrer,
+       server_list TYPE TABLE OF msxxlist,
+       s_uzeit     TYPE sy-uzeit,s_datum TYPE sy-datum.
+FIELD-SYMBOLS <all_stats> TYPE stad_statrec.
+
+*----------------------------------------------------------------------*
+*----START OF SELECTION
+*----------------------------------------------------------------------*
+START-OF-SELECTION.
+  AUTHORITY-CHECK OBJECT 'ZHSL'
+   ID 'TCD' FIELD 'ZTCDTRACK'.
+  IF sy-subrc <> 0.
+    MESSAGE e398(00) WITH 'You do not have authorization'.
+  ENDIF.
+
+  CALL FUNCTION 'C14Z_CALC_DATE_TIME'
+    EXPORTING
+      i_add_seconds = '4200-'
+      i_uzeit       = sy-uzeit
+      i_datum       = sy-datum
+    IMPORTING
+      e_datum       = s_datum
+      e_uzeit       = s_uzeit.
+
+  CALL FUNCTION 'SWNC_STAD_READ_STATRECS'
+    EXPORTING
+      read_client     = sy-mandt
+      read_time       = '011000'
+      read_start_date = s_datum
+      read_start_time = s_uzeit
+      wait_factor     = 900
+    TABLES
+      protocol        = protocol
+      rfc_returns     = rfc_returns
+      server_list     = server_list
+    CHANGING
+      all_stats       = all_stats.
+
+  DELETE all_stats WHERE record-tcode EQ 'SESSION_MANAGER' OR record-tcode IS INITIAL.
+  SORT all_stats BY record-tcode record-account record-startdate.
+  DELETE ADJACENT DUPLICATES FROM all_stats COMPARING record-tcode record-account record-startdate.
+
+  LOOP AT all_stats ASSIGNING <all_stats>.
+    wa_tab-tcode = <all_stats>-record-tcode.
+    wa_tab-report = <all_stats>-record-report.
+    wa_tab-account = <all_stats>-record-account.
+    CALL FUNCTION 'TH_USER_INFO'
+      EXPORTING
+        client    = sy-mandt
+        user      = wa_tab-account
+        check_gui = 0
+      IMPORTING
+        addrstr   = wa_tab-addrstr.
+    wa_tab-date2 = <all_stats>-record-startdate.
+    wa_tab-starttime = <all_stats>-record-starttime.
+    wa_tab-endtime = <all_stats>-record-endtime.
+    wa_tab-terminalid = <all_stats>-record-terminalid.
+    APPEND wa_tab TO it_tab.
+    CLEAR wa_tab.
+  ENDLOOP.
+  MODIFY ztcode_track FROM TABLE it_tab.

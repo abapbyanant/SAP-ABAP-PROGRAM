@@ -1,0 +1,282 @@
+*&---------------------------------------------------------------------*
+*& Report ZBCRO_LIST_USERS
+*&---------------------------------------------------------------------*
+************************************************************************
+* OBJECT ID               :BCRO_10
+* PROGRAM TITLE   : ZBCRO_LIST_USERS
+* MODULE                  : BASIS
+* PROGRAM TYPE    :EXECUTEABLE
+* INPUT                       :
+* OUTPUT: program for list of USERS
+* with name , creation by , creation date, creation time, change date, change time,
+* change by, status, last login
+* CREATED BY          : GURINDER S SARAN
+* CREATION DATE   : 13.08.2025
+*-----------------------------------------------------------------------------------------------------------
+*&---------------------------------------------------------------------*
+REPORT ZBCRO_LIST_USERS NO STANDARD PAGE HEADING.
+TYPE-POOLS: slis.
+
+*==============================*
+*        Type Declarations     *
+*==============================*
+TYPES: BEGIN OF ty_user_info,
+         bname        TYPE usr02-bname,
+         name_text    TYPE adrp-name_text,
+         uflag        TYPE usr02-uflag,
+         ustyp        TYPE usr02-ustyp,
+         lic_type     TYPE usr06-lic_type,
+         gltgv        TYPE usr02-gltgv,         " Valid from
+         gltgb        TYPE usr02-gltgb,         " Valid to
+         trdat        TYPE usr02-trdat,         " Last logon date
+         ltime        TYPE usr02-ltime,         " Last logon time
+         erdat        TYPE usr02-erdat,         " Created on
+         aname        TYPE usr02-aname,         " Created by
+         modda   TYPE ush02-modda,     " Changed on
+         modti    TYPE ush02-modti,     " Changed at
+        modbe    TYPE ush02-modbe,      " Changed by
+        persnumber type usr21-persnumber, "persnumber for full name
+        udesc(40) type c,
+        utdesc(15) type c,
+        ldesc(30) type c,
+       END OF ty_user_info.
+
+DATA: it_users TYPE STANDARD TABLE OF ty_user_info,
+      wa_user  TYPE ty_user_info.
+
+DATA: gt_fieldcat TYPE slis_t_fieldcat_alv,
+      gs_fieldcat TYPE slis_fieldcat_alv,
+      gs_layout   TYPE slis_layout_alv.
+
+*==============================*
+*       START-OF-SELECTION     *
+*==============================*
+START-OF-SELECTION.
+*CHECK TCODE AUTHRORIZATION
+*AUTHORITY-CHECK OBJECT 'ZHSL'
+*   ID 'TCD' FIELD 'ZTCDBCR10'.
+*  IF sy-subrc <> 0.
+*    MESSAGE e398(00) WITH 'You do not have authorization'.
+*  ENDIF.
+
+
+  PERFORM get_data.
+  PERFORM display_data.
+
+*==============================*
+*         Get Data             *
+*==============================*
+FORM get_data.
+
+  DATA: lt_usr02  TYPE TABLE OF usr02,
+        lt_usrlic TYPE TABLE OF usr06,
+        lt_usr21 type table of usr21,
+        lt_adrp   TYPE TABLE OF adrp,
+        lt_ush02  type table of ush02.
+
+DATA: ls_ush02   TYPE ush02,
+      lv_maxdate TYPE datum,
+      lv_maxtime TYPE uzeit,
+      lv_changed_by TYPE usr02-bname.
+
+  " Step 1: Fetch user master records
+  SELECT *
+    INTO TABLE @lt_usr02
+    FROM usr02
+    WHERE bname <> '' .         " Exclude empty usernames
+
+
+  IF lt_usr02 IS INITIAL.
+    MESSAGE 'No user data found in USR02' TYPE 'I'.
+    EXIT.
+  ENDIF.
+  " Step 2: Fetch user license data
+  SELECT *
+    INTO TABLE @lt_usrlic
+    FROM usr06
+    FOR ALL ENTRIES IN @lt_usr02
+    WHERE bname = @lt_usr02-bname.
+
+  SORT lt_usrlic BY bname.
+
+  " Step 3: Fetch user full names (from ADRP via USR02-PERSNUMBER)
+  select * into table @lt_usr21
+  from usr21
+  for all entries in @lt_usr02
+  where bname = @lt_usr02-bname.
+
+  sort lt_usr21 by bname.
+
+  SELECT *
+    INTO TABLE @lt_adrp
+    FROM adrp
+    FOR ALL ENTRIES IN @lt_usr21
+    WHERE PERSNUMBER = @lt_usr21-persnumber.
+
+  SORT lt_adrp BY persnumber.
+
+  " Step 4: Assemble full user data
+  LOOP AT lt_usr02 INTO DATA(wa_usr02).
+    CLEAR wa_user.
+    wa_user-bname     = wa_usr02-bname.
+    wa_user-uflag     = wa_usr02-uflag.
+    wa_user-ustyp     = wa_usr02-ustyp.
+    wa_user-gltgv     = wa_usr02-gltgv.
+    wa_user-gltgb     = wa_usr02-gltgb.
+    wa_user-trdat     = wa_usr02-trdat.
+    wa_user-ltime     = wa_usr02-ltime.
+    wa_user-erdat     = wa_usr02-erdat.
+    wa_user-aname     = wa_usr02-aname.
+
+    case wa_user-uflag.
+      when '0'.
+        wa_user-udesc = 'User not Locked'.
+      when '32'.
+        wa_user-udesc = 'Locked by CUA Admin'.
+      when '64'.
+        wa_user-udesc = 'Locked by Adminstr'.
+      when '128'.
+        wa_user-udesc = 'Locked after failed logon'.
+      when '192'.
+        wa_user-udesc = 'locked by Admin & failed logon'.
+      when '96'.
+        wa_user-udesc = 'Locked by CUA Admin & failed logon'.
+      when '160'.
+        wa_user-udesc = 'Locked by CUA Admin & failed logon'.
+    endcase.
+
+    case wa_user-ustyp.
+      when 'A'.
+        wa_user-utdesc = 'Dialog'.
+      when 'B'.
+        wa_user-utdesc = 'System'.
+      when 'C'.
+        wa_user-utdesc = 'Communication'.
+      When 'L'.
+        wa_user-utdesc = 'Reference'.
+      When 'S'.
+        wa_user-utdesc = 'Service'.
+    endcase.
+
+    " Add license info
+    READ TABLE lt_usrlic INTO DATA(wa_lic)
+         WITH KEY bname = wa_usr02-bname BINARY SEARCH.
+   IF sy-subrc = 0.
+*      wa_user-class    = wa_lic-class.
+      wa_user-lic_type = wa_lic-lic_type.
+     case wa_user-lic_type.
+       when '91'.
+          wa_user-ldesc = 'Test'.
+       when 'CA'.
+          wa_user-ldesc = 'Appl Developer'.
+       when '52'.
+          wa_user-ldesc = 'SAP Business Suit Prof'.
+       when '53'.
+          wa_user-ldesc = 'SAP Business Suit Lt Prof'.
+       when '55'.
+          wa_user-ldesc = 'SAP Business Suit Develpr'.
+       when 'FF'.
+          wa_user-ldesc = 'SAP ShopFloor/Warehouse User'.
+       when 'FO'.
+          wa_user-ldesc = 'SAP ShopFloor User'.
+       when 'FX'.
+          wa_user-ldesc = 'SAP Worder User'.
+     endcase.
+
+    ENDIF.
+
+read table lt_usr21 into data(wa_usr21)
+with key bname = wa_usr02-bname binary search.
+if sy-subrc = 0.
+  wa_user-persnumber = wa_usr21-persnumber.
+endif.
+
+    " Add user full name
+    READ TABLE lt_adrp INTO DATA(wa_adrp)
+         WITH KEY persnumber = wa_user-persnumber BINARY SEARCH.
+    IF sy-subrc = 0.
+      wa_user-name_text = wa_adrp-name_text.
+    ENDIF.
+****************************************** start
+  " Read change documents for the user
+  SELECT * FROM ush02
+    INTO TABLE @lt_ush02
+    WHERE bname = @wa_usr02-bname.
+
+  " Find the latest change date/time
+  LOOP AT lt_ush02 INTO ls_ush02.
+    IF ls_ush02-modda > lv_maxdate OR
+       ( ls_ush02-modda = lv_maxdate AND ls_ush02-modti > lv_maxtime ).
+      lv_maxdate = ls_ush02-modda.
+      lv_maxtime = ls_ush02-modti.
+      lv_changed_by = ls_ush02-modbe.
+    ENDIF.
+  ENDLOOP.
+
+wa_user-modda = lv_maxdate.
+wa_user-modti = lv_maxtime.
+wa_user-modbe = lv_changed_by.
+
+clear : lv_maxdate, lv_maxtime, lv_changed_by.
+clear : ls_ush02.
+refresh : lt_ush02.
+****************************************** stop
+    APPEND wa_user TO it_users.
+  ENDLOOP.
+
+ENDFORM.
+
+*==============================*
+*        Display Data          *
+*==============================*
+FORM display_data.
+
+  PERFORM build_fieldcat.
+
+  gs_layout-zebra = 'X'.
+  gs_layout-colwidth_optimize = 'X'.
+
+  CALL FUNCTION 'REUSE_ALV_GRID_DISPLAY'
+    EXPORTING
+      i_callback_program = sy-repid
+      is_layout          = gs_layout
+      it_fieldcat        = gt_fieldcat
+    TABLES
+      t_outtab           = it_users.
+
+ENDFORM.
+
+*==============================*
+*     Build Field Catalog      *
+*==============================*
+FORM build_fieldcat.
+
+  CLEAR: gt_fieldcat[].
+
+  DEFINE add_field.
+    CLEAR gs_fieldcat.
+    gs_fieldcat-fieldname = &1.
+    gs_fieldcat-seltext_m = &2.
+    APPEND gs_fieldcat TO gt_fieldcat.
+  END-OF-DEFINITION.
+
+  add_field 'BNAME'       'User ID'.
+  add_field 'NAME_TEXT'   'Full Name'.
+  add_field 'UFLAG'       'User Status'.
+  add_field 'UDESC'       'Status Desc'.
+  add_field 'USTYP'       'User Type'.
+  add_field 'UTDESC'      'Type Desc'.
+  add_field 'LIC_TYPE'    'Lic Type'.
+  add_field 'LDESC'       'Lic Descr'.
+  add_field 'GLTGV'       'Valid From'.
+  add_field 'GLTGB'       'Valid To'.
+  add_field 'TRDAT'       'Last Logon Date'.
+  add_field 'LTIME'       'Last Logon Time'.
+  add_field 'ERDAT'        'Create On'.
+  add_field 'ANAME'        'Created By'.
+  add_field 'MODDA'        'Changed On'.
+  add_field 'MODTI'        'Changed At'.
+  add_field 'MODBE'        'Changed By'.
+
+
+ENDFORM.

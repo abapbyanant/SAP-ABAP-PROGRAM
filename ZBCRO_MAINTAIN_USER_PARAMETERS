@@ -1,0 +1,135 @@
+************************************************************************
+* OBJECT ID               :BCRO_2
+* PROGRAM TITLE   : MAINTAIN USER PARAMETERS
+* MODULE                  : BASIS
+* PROGRAM TYPE    :EXECUTEABLE
+* INPUT                       :PARAMETER ID , PARAMETER VALUE & USER NAME
+* OUTPUT                   : INSERT OR UPDATE PARAMETERS TO RESPECTIVE USERS AS PER INPIT
+* CREATED BY          : GURINDER S SARAN
+* CREATION DATE   : 05.11.2021
+*-----------------------------------------------------------------------------------------------------------
+* DESCRIPTION         : Report ZBCRO_MAINTAIN_USER_PARAMETERS
+*&---------------------------------------------------------------------*
+*
+*
+************************************************************************
+* Modification history:
+* ----------------------------------------------------------------------------------------------------------
+* DATE      |User ID    |TS Ver  | Transport Request  | Description
+* ----------------------------------------------------------------------------------------------------------
+*06.11.2021
+
+*&---------------------------------------------------------------------*
+REPORT zbcro_maintain_user_parameters LINE-SIZE 120 LINE-COUNT 40 .
+*define table work areas
+TABLES: usr02, usr05.
+*define selection criteria
+PARAMETERS: po_parid(20),             "Parameter ID
+            po_parva(18).            "Parameter Value
+SELECT-OPTIONS : so_user FOR usr02-bname NO INTERVALS.        "user name range
+
+
+*define internal table
+DATA BEGIN OF li_iusr02 OCCURS 500.
+INCLUDE STRUCTURE usr02.
+DATA END OF li_iusr02.
+*define local variable
+DATA :l_cnt    TYPE i, l_cntusr TYPE i, l_pid TYPE memoryid.
+*check value for parameter id on selection screen
+AT SELECTION-SCREEN ON po_parid.
+
+  IF NOT po_parid IS INITIAL.
+
+    SELECT SINGLE paramid FROM tpara INTO l_pid WHERE paramid EQ po_parid.
+    CLEAR l_pid.
+    IF sy-subrc NE 0.
+      MESSAGE 'No parameter id  exists'  TYPE 'E'.
+      CLEAR :po_parid,po_parva.
+    ENDIF.
+  ELSE.
+    CLEAR :po_parid,po_parva.
+    MESSAGE 'Initial not allowed in parameter id'  TYPE 'E'.
+  ENDIF.
+
+
+
+*start of selection event started
+START-OF-SELECTION.
+*CHECK TCODE AUTHRORIZATION
+AUTHORITY-CHECK OBJECT 'ZHSL'
+   ID 'TCD' FIELD 'ZTCDBCROMUP'.
+  IF sy-subrc <> 0.
+    MESSAGE e398(00) WITH 'You do not have authorization'.
+  ENDIF.
+*display selection criteria start
+  ULINE.
+  WRITE: /10 'Report Selection criteria:'.
+  WRITE: /10 'Parameter ID:', po_parid.
+  WRITE: /10 'Parm Value:', po_parva.
+  DESCRIBE TABLE so_user LINES l_cntusr.
+  LOOP AT so_user.
+    WRITE:
+      /10 'User Name:',so_user-low,so_user-sign.
+  ENDLOOP.
+  CHECK l_cntusr IS NOT INITIAL.
+  ULINE.
+*display selection criteria end
+
+*fetch records from logon data table into local internal table as per selection option for so_usr.
+  SELECT * FROM usr02 INTO TABLE li_iusr02 WHERE bname IN so_user.
+  DESCRIBE TABLE li_iusr02 LINES l_cnt.
+*1 if start
+  IF l_cnt = 0.
+    WRITE: /5 'No Record found as per selection criteria'.
+  ELSE.
+    WRITE: /5 'Total Records input for processing in selection criteria:',l_cntusr.
+    WRITE: /5 'Total Records Fetch as per selection criteria:',l_cnt.
+    CLEAR :l_cnt,l_cntusr.
+*loop thru all users start
+    LOOP AT li_iusr02. "1 Loop thru all users
+*check parameter id in user master parameter id as per user name
+      SELECT SINGLE * FROM usr05
+        WHERE bname = li_iusr02-bname
+        AND parid = po_parid.
+
+      IF sy-subrc = 0.
+*update details in user master parameter id for parameter values as per user name and parameter id
+        UPDATE usr05
+        SET parva = po_parva
+          WHERE bname = li_iusr02-bname
+          AND parid = po_parid.
+
+        IF sy-subrc = 0.
+*display details after update details with old & new values
+          WRITE: /5 usr05-bname, usr05-parid, 'Old =', usr05-parva,
+                    'New =', po_parva.
+        ELSE.
+*display details update return code for user name
+          WRITE: /5 'Update rc=', sy-subrc, usr05-bname.
+          EXIT.
+        ENDIF.
+      ELSE.
+*insert record in user master parameter id
+        CLEAR usr05.
+        usr05-bname = li_iusr02-bname.
+        usr05-parid = po_parid.
+        usr05-parva = po_parva.
+        INSERT usr05.
+        IF sy-subrc = 0.
+*display details after insert for user name , parameter id and parameter value
+          WRITE: /5 'Insert ok:', usr05-bname, po_parid, po_parva.
+        ELSE.
+*display details insert return code for user name
+          WRITE: /5 'Bad Insert, rc=', sy-subrc, usr05-bname.
+          EXIT.
+        ENDIF.
+      ENDIF.
+    ENDLOOP.
+*1 loop thru all users end
+*1 if end
+  ENDIF.
+*end of selection event.
+END-OF-SELECTION.
+*top of page event started.
+TOP-OF-PAGE.
+*** The end of program

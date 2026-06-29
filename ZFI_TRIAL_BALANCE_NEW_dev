@@ -1,0 +1,478 @@
+
+REPORT ZFI_TRIAL_BALANCE_NEW.
+
+TABLES : BSIS, BSAS.
+
+TYPES : BEGIN OF GTY_BSAS,
+    BUKRS TYPE BSAS-BUKRS,
+    HKONT TYPE SAKNR,  "BSAS-HKONT,
+    GJAHR TYPE BSAS-GJAHR,
+    MONAT TYPE BSIS-MONAT,
+    SHKZG TYPE BSAS-SHKZG,
+*    GSBER TYPE BSAS-GSBER,
+    BUS_AREA TYPE BSAS-GSBER,
+    DMBTR TYPE BSAS-DMBTR,
+  END OF GTY_BSAS.
+
+TYPES : BEGIN OF GTY_BSIS,
+    BUKRS TYPE BSIS-BUKRS,
+    HKONT TYPE SAKNR,  "BSIS-HKONT,
+    GJAHR TYPE BSIS-GJAHR,
+    MONAT TYPE BSIS-MONAT,
+    SHKZG TYPE BSIS-SHKZG,
+*    GSBER TYPE BSIS-GSBER,
+    BUS_AREA TYPE BSIS-GSBER,
+    DMBTR TYPE BSIS-DMBTR,
+
+END OF GTY_BSIS.
+
+
+TYPES : BEGIN OF GTY_FINAL_TMP,
+    BUKRS     TYPE BSIS-BUKRS,
+    HKONT     TYPE BSIS-HKONT,
+    GJAHR     TYPE BSIS-GJAHR,
+    MONAT     TYPE BSIS-MONAT,
+    SHKZG     TYPE BSIS-SHKZG,
+*    GSBER     TYPE BSIS-GSBER,
+    BUS_AREA  TYPE BSIS-GSBER,
+    GL_NAME   TYPE SKAT-TXT50,
+    DMBTR     TYPE BSIS-DMBTR,
+   CARRY_BAL TYPE HSLVT,
+    BAL_PR_1  TYPE BSIS-DMBTR,
+    BAL_PR_2  TYPE BSIS-DMBTR,
+    BAL_PR_3  TYPE BSIS-DMBTR,
+    BAL_PR_4  TYPE BSIS-DMBTR,
+    BAL_PR_5  TYPE BSIS-DMBTR,
+    BAL_PR_6  TYPE BSIS-DMBTR,
+    BAL_PR_7  TYPE BSIS-DMBTR,
+    BAL_PR_8  TYPE BSIS-DMBTR,
+    BAL_PR_9  TYPE BSIS-DMBTR,
+    BAL_PR_10 TYPE BSIS-DMBTR,
+    BAL_PR_11 TYPE BSIS-DMBTR,
+    BAL_PR_12 TYPE BSIS-DMBTR,
+
+END OF GTY_FINAL_TMP.
+
+DATA : LT_FINAL    TYPE TABLE OF GTY_FINAL_TMP,
+       LS_FINAL    TYPE GTY_FINAL_TMP.
+
+
+*DATA : GT_FINAL    TYPE TABLE OF GTY_BSIS,
+*       GS_FINAL    TYPE GTY_BSIS.
+DATA : GT_BSIS     TYPE TABLE OF GTY_BSIS,
+       GS_BSIS     TYPE GTY_BSIS,
+       GT_BSIS_TMP TYPE TABLE OF GTY_BSAS,
+       GS_BSIS_TMP TYPE GTY_BSAS.
+
+DATA: WA_FCAT    TYPE SLIS_FIELDCAT_ALV,
+      WA_LAYOUT  TYPE SLIS_LAYOUT_ALV,
+      IT_FCAT    TYPE SLIS_T_FIELDCAT_ALV.
+DATA: LS_VARIANT TYPE DISVARIANT,
+      GT_SORT    TYPE SLIS_T_SORTINFO_ALV,
+      GS_SORT    TYPE SLIS_SORTINFO_ALV.
+
+
+TYPES : BEGIN OF GTY_FINAL,
+    BUKRS TYPE BSIS-BUKRS,
+    HKONT TYPE SAKNR,  "BSIS-HKONT,
+    GJAHR TYPE BSIS-GJAHR,
+    MONAT TYPE BSIS-MONAT,
+  GL_NAME   TYPE SKAT-TXT50,
+*    SHKZG TYPE BSIS-SHKZG,
+*    GSBER TYPE BSIS-GSBER,
+    BUS_AREA TYPE BSIS-GSBER,
+    DMBTR TYPE BSIS-DMBTR,
+  OPN_BAL TYPE BSIS-DMBTR,
+  DEB_BAL TYPE BSIS-DMBTR,
+  CREDIT_BAL TYPE BSIS-DMBTR,
+  CLOS_BAL TYPE BSIS-DMBTR,
+
+END OF GTY_FINAL.
+
+DATA : GT_FINAL    TYPE TABLE OF GTY_FINAL,
+       GS_FINAL    TYPE GTY_FINAL.
+
+SELECTION-SCREEN BEGIN OF BLOCK B1 WITH FRAME TITLE TEXT-001.
+
+PARAMETERS : P_CCODE TYPE BUKRS OBLIGATORY,
+             P_GJAHR TYPE GJAHR OBLIGATORY ,
+             P_MOANT  TYPE BSIS-MONAT OBLIGATORY .
+
+SELECT-OPTIONS : S_HKONT FOR BSIS-HKONT.
+
+SELECTION-SCREEN END OF BLOCK B1.
+
+START-OF-SELECTION.
+
+
+
+  SELECT BUKRS
+         HKONT
+         GJAHR
+         MONAT
+         SHKZG
+         GSBER
+         SUM( DMBTR ) AS DMBTR  FROM BSIS INTO TABLE GT_BSIS WHERE BUKRS EQ P_CCODE
+                                                               AND GJAHR EQ P_GJAHR
+                                                               AND MONAT EQ P_MOANT
+                                                               AND HKONT IN S_HKONT
+                                                               GROUP BY BUKRS
+                                                                        HKONT
+                                                                        GJAHR
+                                                                        MONAT
+                                                                        SHKZG
+                                                                        GSBER.
+
+  SELECT BUKRS
+         HKONT
+         GJAHR
+         MONAT
+         SHKZG
+         GSBER
+         SUM( DMBTR ) AS DMBTR  FROM BSAS APPENDING TABLE GT_BSIS WHERE BUKRS EQ P_CCODE
+                                                               AND GJAHR EQ P_GJAHR
+                                                               AND MONAT EQ P_MOANT
+                                                               AND HKONT IN S_HKONT
+                                                               GROUP BY BUKRS
+                                                                        HKONT
+                                                                        GJAHR
+                                                                        MONAT
+                                                                        SHKZG
+                                                                        GSBER.
+  IF GT_BSIS IS NOT INITIAL .
+
+    SUBMIT ZFI_TRIAL_BAL_PERIOD
+             WITH P_CCODE EQ P_CCODE
+             WITH P_GJAHR EQ P_GJAHR
+             WITH S_HKONT IN S_HKONT AND RETURN.
+
+    IMPORT LT_FINAL TO LT_FINAL FROM MEMORY ID 'DATA'.
+
+
+    SORT  LT_FINAL BY BUKRS GJAHR HKONT MONAT BUS_AREA.
+    SORT GT_BSIS BY BUKRS
+                    HKONT
+                    GJAHR
+                    MONAT
+                    SHKZG
+                     BUS_AREA.
+
+    GT_BSIS_TMP = GT_BSIS.
+
+
+    SORT GT_BSIS_TMP BY BUKRS
+    HKONT
+    GJAHR
+    MONAT
+    BUS_AREA.
+    DELETE ADJACENT DUPLICATES FROM GT_BSIS_TMP COMPARING BUKRS
+                                                          HKONT
+                                                          GJAHR
+                                                          MONAT
+                                                           BUS_AREA.  "GSBER.
+    DATA: LV_BUS_AREA_BLANK TYPE GSBER.
+    CLEAR LV_BUS_AREA_BLANK.
+
+    LOOP AT GT_BSIS_TMP INTO GS_BSIS_TMP.
+
+      IF GS_BSIS_TMP-BUS_AREA IS INITIAL.
+        LV_BUS_AREA_BLANK = 'X'.
+      ENDIF.
+
+      LOOP AT GT_BSIS INTO GS_BSIS WHERE   BUKRS    = GS_BSIS_TMP-BUKRS
+                                       AND HKONT    = GS_BSIS_TMP-HKONT
+                                       AND GJAHR    = GS_BSIS_TMP-GJAHR
+                                       AND MONAT    = GS_BSIS_TMP-MONAT
+*                                     AND SHKZG     = GS_BSIS_TMP-SHKZG
+                                       AND BUS_AREA = GS_BSIS_TMP-BUS_AREA.   "GS_BSIS_TMP-GSBER.
+        IF GS_BSIS-SHKZG EQ 'H'.
+          GS_FINAL-CREDIT_BAL = GS_FINAL-CREDIT_BAL + GS_BSIS-DMBTR.
+        ELSEIF GS_BSIS-SHKZG EQ 'S'.
+          GS_FINAL-DEB_BAL = GS_FINAL-DEB_BAL + GS_BSIS-DMBTR.
+        ENDIF.
+        CLEAR GS_BSIS-DMBTR.
+      ENDLOOP.
+      IF GS_BSIS_TMP-SHKZG EQ 'H'.
+        GS_FINAL-CREDIT_BAL = GS_FINAL-CREDIT_BAL * -1.
+      ENDIF.
+
+      GS_FINAL-BUKRS = GS_BSIS_TMP-BUKRS.
+      SELECT SINGLE TXT50 FROM SKAT INTO GS_FINAL-GL_NAME WHERE KTOPL  EQ 'AILC'
+                                                              AND  SAKNR  EQ GS_BSIS-HKONT
+                                                              AND  SPRAS  EQ 'E'.
+
+      CALL FUNCTION 'CONVERSION_EXIT_ALPHA_OUTPUT'
+        EXPORTING
+          INPUT  = GS_BSIS_TMP-HKONT
+        IMPORTING
+          OUTPUT = GS_FINAL-HKONT.
+
+      GS_FINAL-GJAHR = GS_BSIS_TMP-GJAHR.
+      GS_FINAL-MONAT = GS_BSIS_TMP-MONAT.
+*    GS_FINAL-SHKZG = GS_BSIS_TMP-SHKZG.
+*    GS_FINAL-GSBER = GS_BSIS_TMP-GSBER.
+      GS_FINAL-BUS_AREA = GS_BSIS_TMP-BUS_AREA.  "GSBER.
+
+
+      READ TABLE LT_FINAL INTO LS_FINAL WITH  KEY BUKRS  = GS_BSIS_TMP-BUKRS
+                                                  HKONT  = GS_FINAL-HKONT
+                                                  GJAHR  = GS_BSIS_TMP-GJAHR
+*                                                  MONAT  = GS_BSIS_TMP-MONAT
+
+                                                  BUS_AREA  = GS_BSIS_TMP-BUS_AREA.
+      IF SY-SUBRC IS INITIAL.
+
+        IF GS_BSIS_TMP-MONAT EQ '01'.
+*          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_1.
+          GS_FINAL-OPN_BAL = LS_FINAL-CARRY_BAL.
+        ELSEIF GS_BSIS_TMP-MONAT EQ '02'.
+          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_1.
+        ELSEIF GS_BSIS_TMP-MONAT EQ '03'.
+          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_2.
+        ELSEIF GS_BSIS_TMP-MONAT EQ '04'.
+          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_3.
+        ELSEIF GS_BSIS_TMP-MONAT EQ '05'.
+          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_4.
+        ELSEIF GS_BSIS_TMP-MONAT EQ '06'.
+          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_5.
+        ELSEIF GS_BSIS_TMP-MONAT EQ '07'.
+          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_6.
+        ELSEIF GS_BSIS_TMP-MONAT EQ '08'.
+          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_7.
+        ELSEIF GS_BSIS_TMP-MONAT EQ '09'.
+          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_8.
+        ELSEIF GS_BSIS_TMP-MONAT EQ '10'.
+          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_9.
+        ELSEIF GS_BSIS_TMP-MONAT EQ '11'.
+          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_10.
+        ELSEIF GS_BSIS_TMP-MONAT EQ '12'.
+          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_11.
+        ENDIF.
+***        IF LS_FINAL-MONAT EQ '01'.
+****          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_1.
+***          GS_FINAL-OPN_BAL = LS_FINAL-CARRY_BAL.
+***        ELSEIF LS_FINAL-MONAT EQ '02'.
+***          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_1.
+***        ELSEIF LS_FINAL-MONAT EQ '03'.
+***          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_2.
+***        ELSEIF LS_FINAL-MONAT EQ '04'.
+***          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_3.
+***        ELSEIF LS_FINAL-MONAT EQ '05'.
+***          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_4.
+***        ELSEIF LS_FINAL-MONAT EQ '06'.
+***          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_5.
+***        ELSEIF LS_FINAL-MONAT EQ '07'.
+***          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_6.
+***        ELSEIF LS_FINAL-MONAT EQ '08'.
+***          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_7.
+***        ELSEIF LS_FINAL-MONAT EQ '09'.
+***          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_8.
+***        ELSEIF LS_FINAL-MONAT EQ '10'.
+***          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_9.
+***        ELSEIF LS_FINAL-MONAT EQ '11'.
+***          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_10.
+***        ELSEIF LS_FINAL-MONAT EQ '12'.
+***          GS_FINAL-OPN_BAL = LS_FINAL-BAL_PR_11.
+***        ENDIF.
+
+        GS_FINAL-GL_NAME = LS_FINAL-GL_NAME.
+      ENDIF.
+
+      GS_FINAL-CLOS_BAL =  GS_FINAL-OPN_BAL + GS_FINAL-DEB_BAL  + GS_FINAL-CREDIT_BAL.
+
+      APPEND GS_FINAL TO GT_FINAL.
+      CLEAR: GS_FINAL. " LV_BUS_AREA_BLANK.
+    ENDLOOP.
+
+  ENDIF.
+
+  IF GT_BSIS_TMP IS NOT INITIAL .
+
+    IF LV_BUS_AREA_BLANK = ' '.
+      DATA: LV_CARR_FRWD TYPE HSLVT.
+      CLEAR LV_CARR_FRWD.
+
+      READ TABLE GT_BSIS_TMP INTO GS_BSIS_TMP INDEX 1.
+
+      MOVE-CORRESPONDING GS_BSIS_TMP TO GS_FINAL.
+
+      CALL FUNCTION 'CONVERSION_EXIT_ALPHA_OUTPUT'
+        EXPORTING
+          INPUT  = GS_FINAL-HKONT
+        IMPORTING
+          OUTPUT = GS_FINAL-HKONT.
+
+
+      SELECT SINGLE
+          SUM( HSLVT ) INTO LV_CARR_FRWD
+          FROM GLT0 WHERE BUKRS = GS_BSIS_TMP-BUKRS
+          AND RYEAR = GS_BSIS_TMP-GJAHR
+          AND RACCT IN S_HKONT
+          AND RBUSA = ' '
+          GROUP BY BUKRS RYEAR RACCT RBUSA..
+      SELECT SINGLE TXT50 FROM SKAT INTO GS_FINAL-GL_NAME WHERE KTOPL  EQ 'AILC'
+                                                           AND  SAKNR  EQ GS_BSIS-HKONT
+                                                           AND  SPRAS  EQ 'E'.
+
+
+      GS_FINAL-CLOS_BAL = LV_CARR_FRWD.
+      GS_FINAL-OPN_BAL = LV_CARR_FRWD.
+      GS_FINAL-BUS_AREA = ''.
+
+      APPEND GS_FINAL TO GT_FINAL.
+      CLEAR: GS_FINAL. " LV_BUS_AREA_BLANK.
+
+    ENDIF.
+  ENDIF.
+  IF GT_BSIS_TMP IS INITIAL .
+
+    TYPES : BEGIN OF GTY_F_DATA,
+        RYEAR     TYPE BSIS-BUKRS,
+        RACCT     TYPE RACCT,  "BSIS-HKONT,
+        RBUSA     TYPE GSBER,
+        HSLVT     TYPE HSLVT,
+***        MONAT     TYPE BSIS-MONAT,
+***        GL_NAME   TYPE SKAT-TXT50,
+***        BUS_AREA  TYPE BSIS-GSBER,
+    END OF GTY_F_DATA.
+
+    DATA : LT_GLT0 TYPE TABLE OF GTY_F_DATA,
+           LS_GLT0 TYPE          GTY_F_DATA.
+
+    SELECT RYEAR
+           RACCT
+           RBUSA
+       SUM( HSLVT ) INTO TABLE LT_GLT0
+       FROM GLT0 WHERE BUKRS = P_CCODE
+       AND RYEAR = P_GJAHR
+       AND RACCT IN S_HKONT
+       GROUP BY BUKRS RYEAR RACCT RBUSA..
+
+    IF SY-SUBRC IS INITIAL .
+      LOOP AT LT_GLT0 INTO LS_GLT0.
+
+        SELECT SINGLE TXT50 FROM SKAT INTO GS_FINAL-GL_NAME WHERE KTOPL  EQ 'AILC'
+                                                             AND  SAKNR  EQ LS_GLT0-RACCT
+                                                             AND  SPRAS  EQ 'E'.
+
+        CALL FUNCTION 'CONVERSION_EXIT_ALPHA_OUTPUT'
+          EXPORTING
+            INPUT  = LS_GLT0-RACCT
+          IMPORTING
+            OUTPUT = LS_GLT0-RACCT.
+
+        GS_FINAL-CLOS_BAL = LS_GLT0-HSLVT.
+        GS_FINAL-OPN_BAL  =  LS_GLT0-HSLVT.
+        GS_FINAL-BUS_AREA = LS_GLT0-RBUSA.
+        GS_FINAL-GJAHR    = LS_GLT0-RYEAR.
+        GS_FINAL-HKONT    = LS_GLT0-RACCT.
+        GS_FINAL-BUKRS    = P_CCODE.
+        GS_FINAL-MONAT    = P_MOANT.
+
+        APPEND GS_FINAL TO GT_FINAL.
+        CLEAR: GS_FINAL.
+
+      ENDLOOP.
+    ENDIF.
+  ENDIF.
+
+  SORT  GT_FINAL BY BUKRS GJAHR HKONT MONAT BUS_AREA.
+
+*  DELETE ADJACENT DUPLICATES FROM GT_FINAL COMPARING ALL FIELDS.
+
+  WA_FCAT-FIELDNAME = 'BUKRS'.
+  WA_FCAT-SELTEXT_L =  'Company Code'.
+  WA_FCAT-OUTPUTLEN = '10'.
+  APPEND WA_FCAT TO  IT_FCAT.
+  CLEAR WA_FCAT.
+
+  WA_FCAT-FIELDNAME = 'GJAHR'.
+  WA_FCAT-SELTEXT_L =  'Fiscal Year'.
+  WA_FCAT-OUTPUTLEN = '5'.
+  APPEND WA_FCAT TO  IT_FCAT.
+  CLEAR WA_FCAT.
+
+  WA_FCAT-FIELDNAME = 'HKONT'.
+  WA_FCAT-SELTEXT_L =  'G/L Account'.
+  WA_FCAT-OUTPUTLEN = '10'.
+  APPEND WA_FCAT TO  IT_FCAT.
+  CLEAR WA_FCAT.
+
+  WA_FCAT-FIELDNAME = 'GL_NAME'.
+  WA_FCAT-SELTEXT_L =  'G/L Account Name'.
+  WA_FCAT-OUTPUTLEN = '10'.
+  APPEND WA_FCAT TO  IT_FCAT.
+  CLEAR WA_FCAT.
+
+  WA_FCAT-FIELDNAME = 'MONAT'.
+  WA_FCAT-SELTEXT_L =  'Period'.
+  WA_FCAT-OUTPUTLEN = '3'.
+  APPEND WA_FCAT TO  IT_FCAT.
+  CLEAR WA_FCAT.
+
+  WA_FCAT-FIELDNAME = 'BUS_AREA'.     "GSBER'.
+  WA_FCAT-SELTEXT_L = 'Business Area'.
+  WA_FCAT-OUTPUTLEN = '10'.
+  APPEND WA_FCAT TO  IT_FCAT.
+  CLEAR WA_FCAT.
+
+  WA_FCAT-FIELDNAME = 'OPN_BAL'.
+  WA_FCAT-SELTEXT_L = 'Opening Balance'.
+  WA_FCAT-OUTPUTLEN = '10'.
+  APPEND WA_FCAT TO  IT_FCAT.
+  CLEAR WA_FCAT.
+
+
+  WA_FCAT-FIELDNAME = 'DEB_BAL'.
+  WA_FCAT-SELTEXT_L = 'Debit Balance'.
+  WA_FCAT-OUTPUTLEN = '10'.
+  APPEND WA_FCAT TO  IT_FCAT.
+  CLEAR WA_FCAT.
+
+  WA_FCAT-FIELDNAME = 'CREDIT_BAL'.
+  WA_FCAT-SELTEXT_L = 'Credit Balance'.
+  WA_FCAT-OUTPUTLEN = '10'.
+  APPEND WA_FCAT TO  IT_FCAT.
+  CLEAR WA_FCAT.
+
+  WA_FCAT-FIELDNAME = 'CLOS_BAL'.
+  WA_FCAT-SELTEXT_L = 'Close Balance'.
+  WA_FCAT-OUTPUTLEN = '10'.
+  APPEND WA_FCAT TO  IT_FCAT.
+  CLEAR WA_FCAT.
+
+*  WA_FCAT-FIELDNAME = 'DMBTR'.
+*  WA_FCAT-SELTEXT_L = 'Amount In LC'.
+*  WA_FCAT-DO_SUM = 'X'.
+*  WA_FCAT-OUTPUTLEN = '5'.
+*  APPEND WA_FCAT TO  IT_FCAT.
+*  CLEAR WA_FCAT.
+
+  WA_LAYOUT-COLWIDTH_OPTIMIZE = 'X'.
+  WA_LAYOUT-ZEBRA = 'X'.
+
+  LS_VARIANT-REPORT = SY-REPID.
+  LS_VARIANT-USERNAME = SY-UNAME.
+
+
+
+
+*  SORT GT_FINAL BY HKONT..
+*  CLEAR GS_SORT.
+*  GS_SORT-FIELDNAME = 'HKONT'.   "Field name to sort
+*  GS_SORT-SPOS      = '1'.
+*  GS_SORT-UP        = 'X'.       "Ascending (use DOWN = 'X' for descending)
+*  GS_SORT-SUBTOT    = 'X'.       "Subtotals on business area
+*  APPEND GS_SORT TO GT_SORT.
+
+
+  CALL FUNCTION 'REUSE_ALV_GRID_DISPLAY'
+    EXPORTING
+      I_CALLBACK_PROGRAM = SY-REPID
+      IS_LAYOUT          = WA_LAYOUT
+      IT_FIELDCAT        = IT_FCAT
+      IT_SORT            = GT_SORT
+      I_SAVE             = 'X'
+      IS_VARIANT         = LS_VARIANT
+    TABLES
+      T_OUTTAB           = GT_FINAL.

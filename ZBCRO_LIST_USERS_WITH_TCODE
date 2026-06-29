@@ -1,0 +1,136 @@
+*&---------------------------------------------------------------------*
+*& Report ZBCRO_LIST_USERS_WITH_TCODE
+*&---------------------------------------------------------------------*
+************************************************************************
+* OBJECT ID               :BCRO_12
+* PROGRAM TITLE   : ZBCRO_LIST_USERS_WITH_TCODES
+* MODULE                  : BASIS
+* PROGRAM TYPE    :EXECUTEABLE
+* INPUT                       :
+* OUTPUT: list of users having ASSIGNED TCODES
+*
+* CREATED BY          : GURINDER S SARAN
+* CREATION DATE   : 14.08.2025
+*&
+*&---------------------------------------------------------------------*
+REPORT ZBCRO_LIST_USERS_WITH_TCODE.
+TABLES: usr02, usr21, adrp, agr_users, agr_tcodes, tstct.
+TYPE-POOLS: slis.
+TYPES: BEGIN OF ty_output,
+         uname     TYPE usr02-bname,
+         name_text TYPE adrp-name_text,
+         tcode     TYPE tstct-tcode,
+         ttext     TYPE tstct-ttext,
+         persnumber type usr21-persnumber,
+       END OF ty_output.
+
+DATA: lt_output TYPE TABLE OF ty_output,
+      ls_output TYPE ty_output.
+
+DATA: lt_roles     TYPE TABLE OF agr_users,
+      lt_tcodes    TYPE TABLE OF agr_tcodes,
+      lv_language  TYPE sylangu VALUE 'EN'.
+
+
+DATA: gt_fieldcat TYPE slis_t_fieldcat_alv,
+      gs_fieldcat TYPE slis_fieldcat_alv,
+      gs_layout   TYPE slis_layout_alv.
+
+*==============================*
+*       START-OF-SELECTION     *
+*==============================*
+START-OF-SELECTION.
+*CHECK TCODE AUTHRORIZATION
+*AUTHORITY-CHECK OBJECT 'ZHSL'
+*   ID 'TCD' FIELD 'ZTCDBCR12'.
+*  IF sy-subrc <> 0.
+*    MESSAGE e398(00) WITH 'You do not have authorization'.
+*  ENDIF.
+
+* Get all users assigned to roles
+SELECT * INTO TABLE @lt_roles FROM agr_users.
+
+IF lt_roles IS NOT INITIAL.
+
+  SELECT * INTO TABLE @lt_tcodes
+    FROM agr_tcodes
+    FOR ALL ENTRIES IN @lt_roles
+    WHERE agr_name = @lt_roles-agr_name
+      AND tcode IS NOT NULL.
+
+  LOOP AT lt_roles INTO DATA(ls_role).
+    LOOP AT lt_tcodes INTO DATA(ls_tcode)
+         WHERE agr_name = ls_role-agr_name.
+
+      CLEAR ls_output.
+
+      ls_output-uname = ls_role-uname.
+
+* Get user full name
+
+select single persnumber into @ls_output-persnumber
+  from usr21
+where bname = @ls_role-uname.
+
+SELECT single name_text into @ls_output-name_text
+FROM adrp
+WHERE PERSNUMBER = @ls_output-persnumber.
+
+
+
+      ls_output-tcode = ls_tcode-tcode.
+
+* Get TCode description
+      SELECT SINGLE ttext INTO ls_output-ttext
+        FROM tstct
+        WHERE sprsl = lv_language
+          AND tcode = ls_tcode-tcode.
+
+      APPEND ls_output TO lt_output.
+
+    ENDLOOP.
+  ENDLOOP.
+
+
+ENDIF.
+ PERFORM display_data.
+
+*==============================*
+*        Display Data          *
+*==============================*
+FORM display_data.
+
+  PERFORM build_fieldcat.
+
+  gs_layout-zebra = 'X'.
+  gs_layout-colwidth_optimize = 'X'.
+
+  CALL FUNCTION 'REUSE_ALV_GRID_DISPLAY'
+    EXPORTING
+      i_callback_program = sy-repid
+      is_layout          = gs_layout
+      it_fieldcat        = gt_fieldcat
+    TABLES
+      t_outtab           = lt_output.
+
+ENDFORM.
+
+*==============================*
+*     Build Field Catalog      *
+*==============================*
+FORM build_fieldcat.
+
+  CLEAR: gt_fieldcat[].
+
+  DEFINE add_field.
+    CLEAR gs_fieldcat.
+    gs_fieldcat-fieldname = &1.
+    gs_fieldcat-seltext_m = &2.
+    APPEND gs_fieldcat TO gt_fieldcat.
+  END-OF-DEFINITION.
+  add_field 'UNAME'       'User ID'.
+  add_field 'NAME_TEXT'   'Full Name'.
+  add_field 'TCODE'       'Transaction Code'.
+  add_field 'TTEXT'       'Transaction Desc'.
+
+ENDFORM.

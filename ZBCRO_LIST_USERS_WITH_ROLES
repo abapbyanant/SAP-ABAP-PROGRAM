@@ -1,0 +1,134 @@
+*&---------------------------------------------------------------------*
+*& Report ZBCRO_LIST_USERS_WITH_ROLES
+*&---------------------------------------------------------------------*
+************************************************************************
+* OBJECT ID               :BCRO_11
+* PROGRAM TITLE   : ZBCRO_LIST_USERS_WITH_ROLES
+* MODULE                  : BASIS
+* PROGRAM TYPE    :EXECUTEABLE
+* INPUT                       :
+* OUTPUT: list of users having assigned role and role description
+*
+* CREATED BY          : GURINDER S SARAN
+* CREATION DATE   : 13.08.2025
+*-----------------------------------------------------------------------------------------------------------
+*&---------------------------------------------------------------------*
+REPORT ZBCRO_LIST_USERS_WITH_ROLES NO STANDARD PAGE HEADING.
+tables : agr_users.
+TYPE-POOLS: slis.
+
+* Types
+TYPES: BEGIN OF ty_user_role,
+         uname     TYPE agr_users-uname,
+         agr_name  TYPE agr_users-agr_name,
+         stext     TYPE agr_texts-text,
+       END OF ty_user_role.
+
+DATA: it_result TYPE STANDARD TABLE OF ty_user_role,
+      wa_result TYPE ty_user_role.
+
+DATA: gt_fieldcat TYPE slis_t_fieldcat_alv,
+      gs_fieldcat TYPE slis_fieldcat_alv,
+      gs_layout   TYPE slis_layout_alv.
+
+* Parameters
+PARAMETERS: p_lang TYPE sylangu DEFAULT sy-langu no-display.
+select-options: s_un for agr_users-uname.
+
+START-OF-SELECTION.
+*CHECK TCODE AUTHRORIZATION
+*AUTHORITY-CHECK OBJECT 'ZHSL'
+*   ID 'TCD' FIELD 'ZTCDBCR11'.
+*  IF sy-subrc <> 0.
+*    MESSAGE e398(00) WITH 'You do not have authorization'.
+*  ENDIF.
+  PERFORM get_data.
+  PERFORM display_data.
+
+*---------------------------------------------------------------------*
+*       FORM get_data                                                 *
+*---------------------------------------------------------------------*
+FORM get_data.
+
+  DATA: lt_agr_users TYPE TABLE OF agr_users,
+        lt_agr_texts TYPE TABLE OF agr_texts.
+
+  " Step 1: Get all user-role assignments
+  SELECT *
+    INTO TABLE @lt_agr_users
+    FROM agr_users where uname in @s_un.
+
+  IF lt_agr_users IS INITIAL.
+    MESSAGE 'No user-role assignments found.' TYPE 'I'.
+    EXIT.
+  ENDIF.
+
+  " Step 2: Get role descriptions
+  SELECT *
+    INTO TABLE @lt_agr_texts
+    FROM agr_texts
+    FOR ALL ENTRIES IN @lt_agr_users
+    WHERE agr_name = @lt_agr_users-agr_name
+      AND spras    = @p_lang.
+
+  SORT lt_agr_texts BY agr_name.
+
+  " Step 3: Merge results
+  LOOP AT lt_agr_users INTO DATA(wa_user).
+    CLEAR wa_result.
+    wa_result-uname = wa_user-uname.
+    wa_result-agr_name = wa_user-agr_name.
+
+    READ TABLE lt_agr_texts INTO DATA(wa_text)
+         WITH KEY agr_name = wa_user-agr_name BINARY SEARCH.
+
+    IF sy-subrc = 0.
+      wa_result-stext = wa_text-text.
+    ELSE.
+      wa_result-stext = 'No description'.
+    ENDIF.
+
+    APPEND wa_result TO it_result.
+  ENDLOOP.
+
+ENDFORM.
+
+*---------------------------------------------------------------------*
+*       FORM display_data                                             *
+*---------------------------------------------------------------------*
+FORM display_data.
+
+  PERFORM build_fieldcat.
+
+  gs_layout-zebra = 'X'.
+
+  CALL FUNCTION 'REUSE_ALV_GRID_DISPLAY'
+    EXPORTING
+      i_callback_program = sy-repid
+      is_layout          = gs_layout
+      it_fieldcat        = gt_fieldcat
+    TABLES
+      t_outtab           = it_result.
+
+ENDFORM.
+
+*---------------------------------------------------------------------*
+*       FORM build_fieldcat                                           *
+*---------------------------------------------------------------------*
+FORM build_fieldcat.
+
+  CLEAR: gs_fieldcat, gt_fieldcat[].
+
+  gs_fieldcat-fieldname = 'UNAME'.
+  gs_fieldcat-seltext_m = 'User Name'.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  gs_fieldcat-fieldname = 'AGR_NAME'.
+  gs_fieldcat-seltext_m = 'Role Name'.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  gs_fieldcat-fieldname = 'STEXT'.
+  gs_fieldcat-seltext_m = 'Role Description'.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+ENDFORM.

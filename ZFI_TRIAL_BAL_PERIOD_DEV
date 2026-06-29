@@ -1,0 +1,716 @@
+*&---------------------------------------------------------------------*
+*& Report  ZR_FI_GL_TRIAL_BAL
+*&
+*&---------------------------------------------------------------------*
+*&
+*&
+*&---------------------------------------------------------------------*
+
+REPORT ZR_FI_GL_TRIAL_BAL.
+
+TABLES : BSIS, BSAS ,SKAT.
+
+TYPES : BEGIN OF GTY_BSAS,
+    BUKRS TYPE BSAS-BUKRS,
+    HKONT TYPE BSAS-HKONT,
+    GJAHR TYPE BSAS-GJAHR,
+    MONAT TYPE BSIS-MONAT,
+    SHKZG TYPE BSAS-SHKZG,
+*    GSBER TYPE BSAS-GSBER,
+    BUS_AREA TYPE BSAS-GSBER,
+    DMBTR TYPE BSAS-DMBTR,
+  END OF GTY_BSAS.
+
+TYPES : BEGIN OF GTY_BSIS,
+    BUKRS TYPE BSIS-BUKRS,
+    HKONT TYPE BSIS-HKONT,
+    GJAHR TYPE BSIS-GJAHR,
+    MONAT TYPE BSIS-MONAT,
+    SHKZG TYPE BSIS-SHKZG,
+*    GSBER TYPE BSIS-GSBER,
+    BUS_AREA TYPE BSIS-GSBER,
+    DMBTR TYPE BSIS-DMBTR,
+
+END OF GTY_BSIS.
+
+DATA : GT_FINAL         TYPE TABLE OF GTY_BSIS,
+       GS_FINAL         TYPE GTY_BSIS.
+DATA : GT_BSIS          TYPE TABLE OF GTY_BSIS,
+*DATA : GT_BSIS_PREV     TYPE TABLE OF GTY_BSIS,
+       GS_BSIS     TYPE GTY_BSIS,
+       GT_BSIS_TMP TYPE TABLE OF GTY_BSAS,
+       GT_DATA_TMP TYPE TABLE OF GTY_BSAS,
+       GS_DATA_TMP TYPE GTY_BSAS,
+       GS_BSIS_TMP TYPE GTY_BSAS.
+
+DATA: WA_FCAT    TYPE SLIS_FIELDCAT_ALV,
+      WA_LAYOUT  TYPE SLIS_LAYOUT_ALV,
+      IT_FCAT    TYPE SLIS_T_FIELDCAT_ALV.
+DATA: LS_VARIANT TYPE DISVARIANT,
+      GT_SORT    TYPE SLIS_T_SORTINFO_ALV,
+      GS_SORT    TYPE SLIS_SORTINFO_ALV.
+
+DATA LV_GL TYPE BSIS-HKONT.
+TYPES : BEGIN OF GTY_FINAL,
+    BUKRS     TYPE BSIS-BUKRS,
+    HKONT     TYPE BSIS-HKONT,
+    GJAHR     TYPE BSIS-GJAHR,
+    MONAT     TYPE BSIS-MONAT,
+    SHKZG     TYPE BSIS-SHKZG,
+*    GSBER     TYPE BSIS-GSBER,
+    BUS_AREA  TYPE BSIS-GSBER,
+    GL_NAME   TYPE SKAT-TXT50,
+    DMBTR     TYPE BSIS-DMBTR,
+   CARRY_BAL TYPE BSIS-DMBTR,
+    BAL_PR_1  TYPE BSIS-DMBTR,
+    BAL_PR_2  TYPE BSIS-DMBTR,
+    BAL_PR_3  TYPE BSIS-DMBTR,
+    BAL_PR_4  TYPE BSIS-DMBTR,
+    BAL_PR_5  TYPE BSIS-DMBTR,
+    BAL_PR_6  TYPE BSIS-DMBTR,
+    BAL_PR_7  TYPE BSIS-DMBTR,
+    BAL_PR_8  TYPE BSIS-DMBTR,
+    BAL_PR_9  TYPE BSIS-DMBTR,
+    BAL_PR_10 TYPE BSIS-DMBTR,
+    BAL_PR_11 TYPE BSIS-DMBTR,
+    BAL_PR_12 TYPE BSIS-DMBTR,
+
+END OF GTY_FINAL.
+
+DATA : LT_FINAL    TYPE TABLE OF GTY_FINAL,
+       LS_FINAL    TYPE GTY_FINAL.
+DATA : LOW_YEAR TYPE BUKRS.
+SELECTION-SCREEN BEGIN OF BLOCK B1 WITH FRAME TITLE TEXT-001.
+
+PARAMETERS : P_CCODE TYPE BUKRS OBLIGATORY,
+             P_GJAHR TYPE GJAHR OBLIGATORY .
+**             P_MOANT  TYPE BSIS-MONAT OBLIGATORY .
+
+SELECT-OPTIONS : S_HKONT FOR BSIS-HKONT.
+
+SELECTION-SCREEN END OF BLOCK B1.
+
+START-OF-SELECTION.
+
+  LOW_YEAR = P_GJAHR - 1.
+
+  SELECT BUKRS
+         HKONT
+         GJAHR
+         MONAT
+         SHKZG
+         GSBER
+         SUM( DMBTR ) AS DMBTR  FROM BSIS INTO TABLE GT_BSIS WHERE BUKRS EQ P_CCODE
+                                                               AND GJAHR EQ P_GJAHR OR GJAHR EQ LOW_YEAR
+**                                                               AND MONAT EQ P_MOANT
+                                                               AND HKONT IN S_HKONT
+                                                               GROUP BY BUKRS
+                                                                        HKONT
+                                                                        GJAHR
+                                                                        MONAT
+                                                                        SHKZG
+                                                                        GSBER.
+
+  SELECT BUKRS
+         HKONT
+         GJAHR
+         MONAT
+         SHKZG
+         GSBER
+         SUM( DMBTR ) AS DMBTR  FROM BSAS APPENDING TABLE GT_BSIS WHERE BUKRS EQ P_CCODE
+                                                               AND GJAHR EQ P_GJAHR OR GJAHR EQ LOW_YEAR
+**                                                               AND MONAT EQ P_MOANT
+                                                               AND HKONT IN S_HKONT
+                                                               GROUP BY BUKRS
+                                                                        HKONT
+                                                                        GJAHR
+                                                                        MONAT
+                                                                        SHKZG
+                                                                        GSBER.
+  IF S_HKONT IS NOT INITIAL .
+    DELETE GT_BSIS WHERE HKONT NOT IN S_HKONT.
+
+  ENDIF.
+
+  """""""""""""""""For the logic Previous year carryforward"""""""""""""""""""""""""""""
+  DATA : GT_BSIS_PREV      TYPE TABLE OF GTY_BSIS.
+  DATA : GT_BS_PREV_FIN    TYPE TABLE OF GTY_BSIS.
+  DATA : GS_BSIS_PREV      TYPE          GTY_BSIS.
+  DATA : GS_BS_PREV_FIN    TYPE          GTY_BSIS.
+
+  TYPES : BEGIN OF GTY_PRV_DATA,
+    BUKRS TYPE BSIS-BUKRS,
+    HKONT TYPE BSIS-HKONT,
+    GJAHR TYPE BSIS-GJAHR,
+    BUS_AREA TYPE BSIS-GSBER,
+    DMBTR TYPE BSIS-DMBTR,
+
+END OF GTY_PRV_DATA.
+
+  DATA : GT_PRE_DATA TYPE TABLE OF GTY_PRV_DATA,
+         GS_PRE_DATA TYPE GTY_PRV_DATA.
+
+  GT_BSIS_PREV = GT_BSIS.
+  SORT GT_BSIS_PREV BY GJAHR.
+  DELETE GT_BSIS_PREV WHERE GJAHR NE LOW_YEAR.
+
+
+  SORT GT_BSIS_PREV BY BUKRS
+                       HKONT
+                       GJAHR
+                       BUS_AREA.
+
+  GT_BS_PREV_FIN = GT_BSIS_PREV.
+  DELETE ADJACENT DUPLICATES FROM GT_BS_PREV_FIN COMPARING BUKRS
+                                                           HKONT
+                                                           GJAHR
+                                                           BUS_AREA.
+
+  LOOP AT GT_BS_PREV_FIN INTO GS_BS_PREV_FIN.
+    LOOP AT GT_BSIS_PREV INTO GS_BSIS_PREV WHERE BUKRS    = GS_BS_PREV_FIN-BUKRS AND
+      HKONT    = GS_BS_PREV_FIN-HKONT AND
+      GJAHR    = GS_BS_PREV_FIN-GJAHR AND
+      BUS_AREA = GS_BS_PREV_FIN-BUS_AREA.
+
+      GS_PRE_DATA-DMBTR = GS_PRE_DATA-DMBTR + GS_BSIS_PREV-DMBTR.
+      CLEAR GS_BSIS_PREV-DMBTR.
+    ENDLOOP.
+    GS_PRE_DATA-BUKRS = GS_BSIS_PREV-BUKRS.
+    GS_PRE_DATA-BUS_AREA = GS_BSIS_PREV-BUS_AREA.
+    GS_PRE_DATA-GJAHR = GS_BSIS_PREV-GJAHR.
+    GS_PRE_DATA-HKONT = GS_BSIS_PREV-HKONT.
+    APPEND GS_PRE_DATA TO GT_PRE_DATA.
+    CLEAR GS_PRE_DATA.
+  ENDLOOP.
+
+  SORT GT_PRE_DATA BY BUKRS
+                         HKONT
+                         GJAHR
+                         BUS_AREA.
+
+  """"""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+
+  SORT GT_BSIS BY BUKRS
+                  HKONT
+                  GJAHR
+                  MONAT
+                  SHKZG
+                  BUS_AREA.
+*                  GSBER.
+
+  GT_BSIS_TMP = GT_BSIS.
+  DELETE ADJACENT DUPLICATES FROM GT_BSIS_TMP COMPARING BUKRS
+                                                        HKONT
+                                                        GJAHR
+                                                        MONAT
+                                                        SHKZG
+                                                         BUS_AREA.  "GSBER.
+  LOOP AT GT_BSIS_TMP INTO GS_BSIS_TMP.
+
+    LOOP AT GT_BSIS INTO GS_BSIS WHERE   BUKRS = GS_BSIS_TMP-BUKRS
+                                     AND HKONT = GS_BSIS_TMP-HKONT
+                                     AND GJAHR = GS_BSIS_TMP-GJAHR
+                                     AND MONAT = GS_BSIS_TMP-MONAT
+                                     AND SHKZG = GS_BSIS_TMP-SHKZG
+                                     AND BUS_AREA = GS_BSIS_TMP-BUS_AREA.   "GS_BSIS_TMP-GSBER.
+
+      GS_FINAL-DMBTR = GS_FINAL-DMBTR + GS_BSIS-DMBTR.
+      CLEAR GS_BSIS-DMBTR.
+    ENDLOOP.
+    IF GS_BSIS_TMP-SHKZG EQ 'H'.
+      GS_FINAL-DMBTR = GS_FINAL-DMBTR * -1.
+    ENDIF.
+
+    GS_FINAL-BUKRS = GS_BSIS_TMP-BUKRS.
+
+
+    CALL FUNCTION 'CONVERSION_EXIT_ALPHA_OUTPUT'
+      EXPORTING
+        INPUT  = GS_BSIS_TMP-HKONT
+      IMPORTING
+        OUTPUT = GS_FINAL-HKONT.
+
+    GS_FINAL-GJAHR = GS_BSIS_TMP-GJAHR.
+    GS_FINAL-MONAT = GS_BSIS_TMP-MONAT.
+    GS_FINAL-SHKZG = GS_BSIS_TMP-SHKZG.
+*    GS_FINAL-GSBER = GS_BSIS_TMP-GSBER.
+    GS_FINAL-BUS_AREA = GS_BSIS_TMP-BUS_AREA.  "GSBER.
+
+    APPEND GS_FINAL TO GT_FINAL.
+    CLEAR  : GS_FINAL ,GS_BSIS_TMP.
+  ENDLOOP.
+
+
+  REFRESH GT_BSIS_TMP.
+  CLEAR GS_BSIS_TMP.
+  SORT GT_FINAL BY  BUKRS
+                    HKONT
+                    GJAHR
+                    MONAT
+*                    SHKZG
+                    BUS_AREA.
+  GT_BSIS_TMP = GT_FINAL.
+  DELETE ADJACENT DUPLICATES FROM GT_BSIS_TMP COMPARING BUKRS
+                      HKONT
+                      GJAHR
+                      MONAT
+*                    SHKZG
+                      BUS_AREA.
+  GT_DATA_TMP = GT_FINAL.
+  SORT GT_DATA_TMP BY HKONT BUS_AREA.
+  DELETE ADJACENT DUPLICATES FROM GT_DATA_TMP COMPARING HKONT BUS_AREA.
+
+  LOOP AT GT_DATA_TMP INTO GS_DATA_TMP.
+
+    LOOP AT GT_BSIS_TMP INTO GS_BSIS_TMP  WHERE HKONT = GS_DATA_TMP-HKONT
+                                         AND BUS_AREA = GS_DATA_TMP-BUS_AREA.
+
+      LOOP AT GT_FINAL INTO GS_FINAL WHERE BUKRS    = GS_BSIS_TMP-BUKRS
+                                       AND HKONT    = GS_BSIS_TMP-HKONT
+                                       AND GJAHR    = GS_BSIS_TMP-GJAHR
+                                       AND MONAT    = GS_BSIS_TMP-MONAT
+*                                   AND  SHKZG    = GS_BSIS_TMP-SHKZG
+                                       AND BUS_AREA = GS_BSIS_TMP-BUS_AREA.
+
+        LS_FINAL-DMBTR = LS_FINAL-DMBTR + GS_FINAL-DMBTR.
+
+      ENDLOOP.
+      CALL FUNCTION 'CONVERSION_EXIT_ALPHA_INPUT'
+        EXPORTING
+          INPUT  = GS_DATA_TMP-HKONT
+        IMPORTING
+          OUTPUT = LV_GL.
+
+
+
+      READ TABLE GT_PRE_DATA INTO GS_PRE_DATA WITH KEY BUKRS = GS_DATA_TMP-BUKRS
+                                                       HKONT  = LV_GL
+                                                      BUS_AREA = GS_DATA_TMP-BUS_AREA .
+      IF SY-SUBRC IS INITIAL.
+
+        LS_FINAL-CARRY_BAL = GS_PRE_DATA-DMBTR.
+
+      ENDIF.
+
+      LS_FINAL-BAL_PR_1 =  LS_FINAL-CARRY_BAL.
+
+      CASE GS_BSIS_TMP-MONAT.
+
+        WHEN '01'.
+          IF LS_FINAL-DMBTR IS NOT INITIAL.
+            CLEAR LS_FINAL-BAL_PR_1.
+*            LS_FINAL-BAL_PR_1 = LS_FINAL-DMBTR  .
+            LS_FINAL-BAL_PR_1 = LS_FINAL-DMBTR  + LS_FINAL-BAL_PR_1.   " add for carry bal
+            LS_FINAL-BAL_PR_2 = LS_FINAL-BAL_PR_1.
+            LS_FINAL-BAL_PR_3 = LS_FINAL-BAL_PR_2.
+            LS_FINAL-BAL_PR_4 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_5 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_6 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_7 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_8 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_9 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_10 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_11 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_12 = LS_FINAL-BAL_PR_3.
+
+          ENDIF.
+
+
+        WHEN '02' .
+
+          IF LS_FINAL-DMBTR IS NOT INITIAL.
+            CLEAR LS_FINAL-BAL_PR_2.
+
+            LS_FINAL-BAL_PR_2 = LS_FINAL-BAL_PR_1 + LS_FINAL-DMBTR.  " + LS_FINAL-CARRY_BAL.
+
+*            LS_FINAL-BAL_PR_2 = LS_FINAL-BAL_PR_1 + LS_FINAL-DMBTR + LS_FINAL-CARRY_BAL.    "Add for Carr bal
+            LS_FINAL-BAL_PR_3 = LS_FINAL-BAL_PR_2.
+            LS_FINAL-BAL_PR_4 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_5 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_6 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_7 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_8 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_9 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_10 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_11 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_12 = LS_FINAL-BAL_PR_3.
+          ENDIF.
+
+        WHEN '03'  .
+
+          IF LS_FINAL-DMBTR IS NOT INITIAL.
+            CLEAR LS_FINAL-BAL_PR_3.
+            IF LS_FINAL-BAL_PR_2 IS NOT INITIAL.
+              LS_FINAL-BAL_PR_3 = LS_FINAL-BAL_PR_2 + LS_FINAL-DMBTR.
+            ELSE.
+              LS_FINAL-BAL_PR_3 = LS_FINAL-BAL_PR_2 + LS_FINAL-DMBTR + LS_FINAL-CARRY_BAL.  "add for carry bal.
+            ENDIF.
+            LS_FINAL-BAL_PR_4 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_5 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_6 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_7 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_8 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_9 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_10 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_11 = LS_FINAL-BAL_PR_3.
+            LS_FINAL-BAL_PR_12 = LS_FINAL-BAL_PR_3.
+          ENDIF.
+
+        WHEN '04'  .
+          IF LS_FINAL-DMBTR IS NOT INITIAL.
+            CLEAR LS_FINAL-BAL_PR_4.
+            IF LS_FINAL-BAL_PR_3 IS NOT INITIAL.
+              LS_FINAL-BAL_PR_4 = LS_FINAL-BAL_PR_3 + LS_FINAL-DMBTR.
+            ELSE.
+              LS_FINAL-BAL_PR_4 = LS_FINAL-BAL_PR_3 + LS_FINAL-DMBTR + LS_FINAL-CARRY_BAL.  "add for carry bal.
+            ENDIF.
+*            LS_FINAL-BAL_PR_4  = LS_FINAL-BAL_PR_3 + LS_FINAL-DMBTR.
+            LS_FINAL-BAL_PR_4  = LS_FINAL-BAL_PR_3 + LS_FINAL-DMBTR  + LS_FINAL-CARRY_BAL . "add for carry bal
+            LS_FINAL-BAL_PR_5  = LS_FINAL-BAL_PR_4.
+            LS_FINAL-BAL_PR_6  = LS_FINAL-BAL_PR_4.
+            LS_FINAL-BAL_PR_7  = LS_FINAL-BAL_PR_4.
+            LS_FINAL-BAL_PR_8  = LS_FINAL-BAL_PR_4.
+            LS_FINAL-BAL_PR_9  = LS_FINAL-BAL_PR_4.
+            LS_FINAL-BAL_PR_10 = LS_FINAL-BAL_PR_4.
+            LS_FINAL-BAL_PR_11 = LS_FINAL-BAL_PR_4.
+            LS_FINAL-BAL_PR_12 = LS_FINAL-BAL_PR_4.
+          ENDIF.
+        WHEN '05' .
+
+          IF LS_FINAL-DMBTR IS NOT INITIAL.
+            CLEAR LS_FINAL-BAL_PR_5.
+
+            IF LS_FINAL-BAL_PR_4 IS NOT INITIAL.
+              LS_FINAL-BAL_PR_5 = LS_FINAL-BAL_PR_4 + LS_FINAL-DMBTR.
+            ELSE.
+              LS_FINAL-BAL_PR_5 = LS_FINAL-BAL_PR_4 + LS_FINAL-DMBTR + LS_FINAL-CARRY_BAL.  "add for carry bal.
+            ENDIF.
+
+*            LS_FINAL-BAL_PR_5  = LS_FINAL-BAL_PR_4 + LS_FINAL-DMBTR.
+            LS_FINAL-BAL_PR_6  = LS_FINAL-BAL_PR_5.
+            LS_FINAL-BAL_PR_7  = LS_FINAL-BAL_PR_5.
+            LS_FINAL-BAL_PR_8  = LS_FINAL-BAL_PR_5.
+            LS_FINAL-BAL_PR_9  = LS_FINAL-BAL_PR_5.
+            LS_FINAL-BAL_PR_10 = LS_FINAL-BAL_PR_5.
+            LS_FINAL-BAL_PR_11 = LS_FINAL-BAL_PR_5.
+            LS_FINAL-BAL_PR_12 = LS_FINAL-BAL_PR_5.
+          ENDIF.
+
+        WHEN '06'  .
+
+          IF LS_FINAL-DMBTR IS NOT INITIAL.
+            CLEAR LS_FINAL-BAL_PR_6.
+
+            IF LS_FINAL-BAL_PR_5 IS NOT INITIAL.
+              LS_FINAL-BAL_PR_6 = LS_FINAL-BAL_PR_5 + LS_FINAL-DMBTR.
+            ELSE.
+              LS_FINAL-BAL_PR_6 = LS_FINAL-BAL_PR_5 + LS_FINAL-DMBTR + LS_FINAL-CARRY_BAL.  "Add for carry bal
+            ENDIF.
+
+*            LS_FINAL-BAL_PR_6 = LS_FINAL-BAL_PR_5 + LS_FINAL-DMBTR.
+*            LS_FINAL-BAL_PR_6 = LS_FINAL-BAL_PR_5 + LS_FINAL-DMBTR + LS_FINAL-CARRY_BAL.  "Add for carry bal
+            LS_FINAL-BAL_PR_7  = LS_FINAL-BAL_PR_6.
+            LS_FINAL-BAL_PR_8  = LS_FINAL-BAL_PR_6.
+            LS_FINAL-BAL_PR_9  = LS_FINAL-BAL_PR_6.
+            LS_FINAL-BAL_PR_10 = LS_FINAL-BAL_PR_6.
+            LS_FINAL-BAL_PR_11 = LS_FINAL-BAL_PR_6.
+            LS_FINAL-BAL_PR_12 = LS_FINAL-BAL_PR_6.
+          ENDIF.
+
+        WHEN '07'  .
+
+          IF LS_FINAL-DMBTR IS NOT INITIAL.
+            CLEAR LS_FINAL-BAL_PR_7.
+            IF LS_FINAL-BAL_PR_6 IS NOT INITIAL.
+              LS_FINAL-BAL_PR_7 = LS_FINAL-BAL_PR_6 + LS_FINAL-DMBTR.
+            ELSE.
+              LS_FINAL-BAL_PR_7 = LS_FINAL-BAL_PR_6 + LS_FINAL-DMBTR + LS_FINAL-CARRY_BAL.  "Add for carry bal
+            ENDIF.
+
+*            LS_FINAL-BAL_PR_7 = LS_FINAL-BAL_PR_6 + LS_FINAL-DMBTR.
+            LS_FINAL-BAL_PR_8  = LS_FINAL-BAL_PR_7.
+            LS_FINAL-BAL_PR_9  = LS_FINAL-BAL_PR_7.
+            LS_FINAL-BAL_PR_10 = LS_FINAL-BAL_PR_7.
+            LS_FINAL-BAL_PR_11 = LS_FINAL-BAL_PR_7.
+            LS_FINAL-BAL_PR_12 = LS_FINAL-BAL_PR_7.
+          ENDIF.
+
+        WHEN '08'  .
+          IF LS_FINAL-DMBTR IS NOT INITIAL.
+            CLEAR LS_FINAL-BAL_PR_8.
+
+            IF LS_FINAL-BAL_PR_7 IS NOT INITIAL.
+              LS_FINAL-BAL_PR_8 = LS_FINAL-BAL_PR_7 + LS_FINAL-DMBTR.
+            ELSE.
+              LS_FINAL-BAL_PR_8 = LS_FINAL-BAL_PR_7 + LS_FINAL-DMBTR + LS_FINAL-CARRY_BAL.  "Add for carry bal
+            ENDIF.
+
+*            LS_FINAL-BAL_PR_8 = LS_FINAL-BAL_PR_7 + LS_FINAL-DMBTR.
+            LS_FINAL-BAL_PR_9  = LS_FINAL-BAL_PR_8.
+            LS_FINAL-BAL_PR_10 = LS_FINAL-BAL_PR_8.
+            LS_FINAL-BAL_PR_11 = LS_FINAL-BAL_PR_8.
+            LS_FINAL-BAL_PR_12 = LS_FINAL-BAL_PR_8.
+          ENDIF.
+
+        WHEN '09'  .
+
+          IF LS_FINAL-DMBTR IS NOT INITIAL.
+            CLEAR LS_FINAL-BAL_PR_9.
+            IF LS_FINAL-BAL_PR_8 IS NOT INITIAL.
+              LS_FINAL-BAL_PR_9 = LS_FINAL-BAL_PR_8 + LS_FINAL-DMBTR.
+            ELSE.
+              LS_FINAL-BAL_PR_9 = LS_FINAL-BAL_PR_8 + LS_FINAL-DMBTR + LS_FINAL-CARRY_BAL.  "Add for carry bal
+            ENDIF.
+*            LS_FINAL-BAL_PR_9  = LS_FINAL-BAL_PR_8 + LS_FINAL-DMBTR.
+            LS_FINAL-BAL_PR_10 = LS_FINAL-BAL_PR_9.
+            LS_FINAL-BAL_PR_11 = LS_FINAL-BAL_PR_9.
+            LS_FINAL-BAL_PR_12 = LS_FINAL-BAL_PR_9.
+          ENDIF.
+
+        WHEN '10' .
+
+          IF LS_FINAL-DMBTR IS NOT INITIAL.
+            CLEAR LS_FINAL-BAL_PR_10.
+            IF LS_FINAL-BAL_PR_9 IS NOT INITIAL.
+              LS_FINAL-BAL_PR_10 = LS_FINAL-BAL_PR_9 + LS_FINAL-DMBTR.
+            ELSE.
+              LS_FINAL-BAL_PR_10 = LS_FINAL-BAL_PR_9 + LS_FINAL-DMBTR + LS_FINAL-CARRY_BAL.  "Add for carry bal
+            ENDIF.
+
+            LS_FINAL-BAL_PR_11 = LS_FINAL-BAL_PR_10.
+            LS_FINAL-BAL_PR_12 = LS_FINAL-BAL_PR_10.
+          ENDIF.
+
+        WHEN '11' .
+
+          IF LS_FINAL-DMBTR IS NOT INITIAL.
+            CLEAR LS_FINAL-BAL_PR_11.
+            IF LS_FINAL-BAL_PR_10 IS NOT INITIAL.
+              LS_FINAL-BAL_PR_11 = LS_FINAL-BAL_PR_10 + LS_FINAL-DMBTR.
+            ELSE.
+              LS_FINAL-BAL_PR_11 = LS_FINAL-BAL_PR_10 + LS_FINAL-DMBTR + LS_FINAL-CARRY_BAL.  "Add for carry bal
+            ENDIF.
+*            LS_FINAL-BAL_PR_11 = LS_FINAL-BAL_PR_10 + LS_FINAL-DMBTR.
+            LS_FINAL-BAL_PR_12 = LS_FINAL-BAL_PR_11.
+          ENDIF.
+
+        WHEN '12' .
+
+          IF LS_FINAL-DMBTR IS NOT INITIAL.
+            CLEAR LS_FINAL-BAL_PR_12.
+            IF LS_FINAL-BAL_PR_11 IS NOT INITIAL.
+              LS_FINAL-BAL_PR_12 = LS_FINAL-BAL_PR_11 + LS_FINAL-DMBTR.
+            ELSE.
+              LS_FINAL-BAL_PR_12 = LS_FINAL-BAL_PR_11 + LS_FINAL-DMBTR + LS_FINAL-CARRY_BAL.  "Add for carry bal
+            ENDIF.
+
+          ENDIF.
+
+      ENDCASE.
+      CLEAR  :LS_FINAL-DMBTR , LV_GL.
+    ENDLOOP.
+
+    LS_FINAL-BUKRS    = GS_BSIS_TMP-BUKRS.
+    SELECT SINGLE TXT50 FROM SKAT INTO LS_FINAL-GL_NAME WHERE KTOPL  EQ 'AILC'
+                                                         AND  SAKNR  EQ LV_GL
+                                                         AND  SPRAS  EQ 'E'.
+    CALL FUNCTION 'CONVERSION_EXIT_ALPHA_OUTPUT'
+      EXPORTING
+        INPUT  = GS_BSIS_TMP-HKONT
+      IMPORTING
+        OUTPUT = GS_FINAL-HKONT.
+
+    LS_FINAL-HKONT    = GS_BSIS_TMP-HKONT.
+    LS_FINAL-GJAHR    = GS_BSIS_TMP-GJAHR.
+    LS_FINAL-MONAT    = GS_BSIS_TMP-MONAT.
+    LS_FINAL-BUS_AREA = GS_BSIS_TMP-BUS_AREA.
+
+    APPEND LS_FINAL TO LT_FINAL.
+    CLEAR : LS_FINAL ,GS_BSIS_TMP , GS_DATA_TMP .
+  ENDLOOP.
+  IF  LT_FINAL IS NOT INITIAL .
+
+    EXPORT LT_FINAL FROM LT_FINAL TO MEMORY ID 'DATA'.
+  ENDIF.
+
+  IF SY-TCODE EQ  'ZFI_TB'.
+
+  ELSE.
+
+    WA_FCAT-FIELDNAME = 'BUKRS'.
+    WA_FCAT-SELTEXT_L =  'Company Code'.
+    WA_FCAT-OUTPUTLEN = '10'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'GJAHR'.
+    WA_FCAT-SELTEXT_L =  'Fiscal Year'.
+    WA_FCAT-OUTPUTLEN = '5'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'HKONT'.
+    WA_FCAT-SELTEXT_L =  'G/L Account'.
+    WA_FCAT-OUTPUTLEN = '10'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'GL_NAME'.
+    WA_FCAT-SELTEXT_L =  'G/L Account Name'.
+    WA_FCAT-OUTPUTLEN = '20'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+**  WA_FCAT-FIELDNAME = 'MONAT'.
+**  WA_FCAT-SELTEXT_L =  'Period'.
+**  WA_FCAT-OUTPUTLEN = '3'.
+**  APPEND WA_FCAT TO  IT_FCAT.
+**  CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'BUS_AREA'.     "GSBER'.
+    WA_FCAT-SELTEXT_L = 'Business Area'.
+    WA_FCAT-OUTPUTLEN = '10'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'CARRY_BAL'.     "GSBER'.
+    WA_FCAT-SELTEXT_L = 'Carry Forward Balance'.
+    WA_FCAT-OUTPUTLEN = '10'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'BAL_PR_1'.
+    WA_FCAT-SELTEXT_L = 'BALANCE PERIOD 1'.
+    WA_FCAT-DO_SUM = 'X'.
+    WA_FCAT-OUTPUTLEN = '10'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'BAL_PR_2'.
+    WA_FCAT-SELTEXT_L = 'BALANCE PERIOD 2'.
+    WA_FCAT-DO_SUM = 'X'.
+    WA_FCAT-OUTPUTLEN = '10'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'BAL_PR_3'.
+    WA_FCAT-SELTEXT_L = 'BALANCE PERIOD 3'.
+    WA_FCAT-DO_SUM = 'X'.
+    WA_FCAT-OUTPUTLEN = '10'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'BAL_PR_4'.
+    WA_FCAT-SELTEXT_L = 'BALANCE PERIOD 4'.
+    WA_FCAT-DO_SUM = 'X'.
+    WA_FCAT-OUTPUTLEN = '10'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'BAL_PR_5'.
+    WA_FCAT-SELTEXT_L = 'BALANCE PERIOD 5'.
+    WA_FCAT-DO_SUM = 'X'.
+    WA_FCAT-OUTPUTLEN = '10'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'BAL_PR_6'.
+    WA_FCAT-SELTEXT_L = 'BALANCE PERIOD 6'.
+    WA_FCAT-DO_SUM = 'X'.
+    WA_FCAT-OUTPUTLEN = '10'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'BAL_PR_7'.
+    WA_FCAT-SELTEXT_L = 'BALANCE PERIOD 7'.
+    WA_FCAT-DO_SUM = 'X'.
+    WA_FCAT-OUTPUTLEN = '10'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'BAL_PR_8'.
+    WA_FCAT-SELTEXT_L = 'BALANCE PERIOD 8'.
+    WA_FCAT-DO_SUM = 'X'.
+    WA_FCAT-OUTPUTLEN = '10'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'BAL_PR_9'.
+    WA_FCAT-SELTEXT_L = 'BALANCE PERIOD 9'.
+    WA_FCAT-DO_SUM = 'X'.
+    WA_FCAT-OUTPUTLEN = '10'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'BAL_PR_10'.
+    WA_FCAT-SELTEXT_L = 'BALANCE PERIOD 10'.
+    WA_FCAT-DO_SUM = 'X'.
+    WA_FCAT-OUTPUTLEN = '10'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'BAL_PR_11'.
+    WA_FCAT-SELTEXT_L = 'BALANCE PERIOD 11'.
+    WA_FCAT-DO_SUM = 'X'.
+    WA_FCAT-OUTPUTLEN = '10'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+    WA_FCAT-FIELDNAME = 'BAL_PR_12'.
+    WA_FCAT-SELTEXT_L = 'BALANCE PERIOD 12'.
+    WA_FCAT-DO_SUM = 'X'.
+    WA_FCAT-OUTPUTLEN = '10'.
+    APPEND WA_FCAT TO  IT_FCAT.
+    CLEAR WA_FCAT.
+
+
+
+*  WA_FCAT-FIELDNAME = 'SHKZG'.
+*  WA_FCAT-SELTEXT_L = 'Debit/Credit'.
+*  WA_FCAT-OUTPUTLEN = '5'.
+*  APPEND WA_FCAT TO  IT_FCAT.
+*  CLEAR WA_FCAT.
+
+*  WA_FCAT-FIELDNAME = 'DMBTR'.
+*  WA_FCAT-SELTEXT_L = 'Amount In LC'.
+*  WA_FCAT-DO_SUM = 'X'.
+*  WA_FCAT-OUTPUTLEN = '5'.
+*  APPEND WA_FCAT TO  IT_FCAT.
+*  CLEAR WA_FCAT.
+
+    WA_LAYOUT-COLWIDTH_OPTIMIZE = 'X'.
+    WA_LAYOUT-ZEBRA = 'X'.
+
+    LS_VARIANT-REPORT = SY-REPID.
+    LS_VARIANT-USERNAME = SY-UNAME.
+
+
+
+
+    SORT GT_FINAL BY HKONT..
+    CLEAR GS_SORT.
+    GS_SORT-FIELDNAME = 'HKONT'.   "Field name to sort
+    GS_SORT-SPOS      = '1'.
+    GS_SORT-UP        = 'X'.       "Ascending (use DOWN = 'X' for descending)
+    GS_SORT-SUBTOT    = 'X'.       "Subtotals on business area
+    APPEND GS_SORT TO GT_SORT.
+
+    " (Optional) Secondary sort on Business Area
+*  CLEAR GS_SORT.
+*  GS_SORT-FIELDNAME = 'BUS_AREA'.
+*  GS_SORT-UP        = 'X'.
+*  GS_SORT-SUBTOT    = ''.   " Remove subtotal if you don’t want grouping
+*  APPEND GS_SORT TO GT_SORT.
+
+    CALL FUNCTION 'REUSE_ALV_GRID_DISPLAY'
+      EXPORTING
+        I_CALLBACK_PROGRAM = SY-REPID
+        IS_LAYOUT          = WA_LAYOUT
+        IT_FIELDCAT        = IT_FCAT
+        IT_SORT            = GT_SORT
+        I_SAVE             = 'X'
+        IS_VARIANT         = LS_VARIANT
+      TABLES
+        T_OUTTAB           = LT_FINAL.
+
+  ENDIF.

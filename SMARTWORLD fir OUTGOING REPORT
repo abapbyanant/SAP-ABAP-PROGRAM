@@ -1,0 +1,693 @@
+*&---------------------------------------------------------------------*
+*& Report ZFIR_OUTGOING
+*&---------------------------------------------------------------------*
+REPORT znoted.
+TYPE-POOLS icon.
+TABLES: acdoca, lfa1, t001, skat, cepct, bseg, bkpf, lfb1, ekko.
+
+*---------------------------------------------------------------------*
+* Type declarations
+*---------------------------------------------------------------------*
+TYPES: BEGIN OF ty_final,
+         comp_code    TYPE acdoca-rbukrs,
+         belnr        TYPE acdoca-belnr,
+         gjahr        TYPE acdoca-gjahr,
+         lifnr        TYPE acdoca-lifnr,
+         prctr        TYPE bseg-prctr,
+         projk        TYPE bseg-projk,
+         augdt        TYPE bseg-augdt,
+         hkont        TYPE bseg-hkont,
+         vendor_code  TYPE bseg-lifnr,
+         name1        TYPE lfa1-name1,
+         comp_name    TYPE t001-butxt,
+         work         TYPE skat-txt50,
+         project      TYPE cepct-ktext,
+         wbs          TYPE acdoca-ps_posid,
+         amount       TYPE acdoca-hsl,
+         bill_date    TYPE acdoca-budat,
+         adv_bill     TYPE c LENGTH 10,
+         xblnr        TYPE bkpf-xblnr,
+         mindk        TYPE lfb1-mindk,
+         augbl        TYPE acdoca-augbl,
+         op_clr       TYPE c LENGTH 10,
+         msme         TYPE c LENGTH 15,
+         gl_ind       TYPE acdoca-umskz,
+         status       TYPE c LENGTH 1,
+         icon         TYPE icon_d,
+         pay_doc_no   TYPE acdoca-belnr,
+         pay_doc_date TYPE acdoca-budat,
+         bill_amt     TYPE acdoca-hsl,
+         clear_amt    TYPE acdoca-hsl,
+*         field_color  TYPE slis_t_specialcol_alv,
+       END OF ty_final.
+
+DATA: it_final TYPE TABLE OF ty_final,
+      wa_final TYPE ty_final.
+
+DATA : gs_field TYPE slis_specialcol_alv.
+
+*---------------------------------------------------------------------*
+* Selection screen
+*---------------------------------------------------------------------*
+SELECTION-SCREEN : BEGIN OF BLOCK a1 WITH FRAME TITLE TEXT-001.
+  SELECT-OPTIONS : s_comp FOR acdoca-rbukrs OBLIGATORY.
+  SELECT-OPTIONS : s_vendor FOR acdoca-lifnr.
+  SELECT-OPTIONS : s_post FOR acdoca-budat OBLIGATORY.
+  SELECT-OPTIONS : s_year FOR acdoca-gjahr.
+SELECTION-SCREEN : END OF BLOCK a1.
+
+SELECTION-SCREEN : BEGIN OF BLOCK b1 WITH FRAME TITLE TEXT-002.
+  PARAMETERS : rad1 RADIOBUTTON GROUP r1 DEFAULT 'X'.
+  PARAMETERS : rad2 RADIOBUTTON GROUP r1.
+  PARAMETERS : rad3 RADIOBUTTON GROUP r1.
+  PARAMETERS : rad4 RADIOBUTTON GROUP r1.
+SELECTION-SCREEN : END OF BLOCK b1.
+
+AT SELECTION-SCREEN.
+  " rad4 requires vendor selection
+  IF rad4 = 'X' AND s_vendor[] IS INITIAL.
+    MESSAGE 'Vendor field is mandatory for Outgoing Payment (RAD4).' TYPE 'E'.
+  ENDIF.
+
+START-OF-SELECTION.
+  IF rad3 EQ '' AND rad4 EQ '' .
+    " Fetch ACDOCA based on selection (common first step)
+    SELECT * FROM acdoca
+      INTO TABLE @DATA(it_acdoca)
+      WHERE rbukrs IN @s_comp
+        AND budat  IN @s_post
+        AND gjahr  IN @s_year
+        AND lifnr  IN @s_vendor.
+
+    " If no acdoca rows found but rad4 selected, we still might want to fetch via EKKO -> BSEG
+    " (However we attempt normal flow first)
+    IF it_acdoca IS NOT INITIAL.
+      " Master data prefetch using FOR ALL ENTRIES
+      SELECT * FROM lfa1 INTO TABLE @DATA(it_lfa1)
+        FOR ALL ENTRIES IN @it_acdoca
+        WHERE lifnr = @it_acdoca-lifnr.
+
+      SELECT * FROM t001 INTO TABLE @DATA(it_t001)
+        FOR ALL ENTRIES IN @it_acdoca
+        WHERE bukrs = @it_acdoca-rbukrs.
+
+      SELECT * FROM skat INTO TABLE @DATA(it_skat)
+        FOR ALL ENTRIES IN @it_acdoca
+        WHERE saknr = @it_acdoca-racct AND spras = 'E'.
+
+      SELECT * FROM cepct INTO TABLE @DATA(it_cepct)
+        FOR ALL ENTRIES IN @it_acdoca
+        WHERE prctr = @it_acdoca-prctr AND spras = 'E'.
+
+      SELECT * FROM bkpf INTO TABLE @DATA(it_bkpf)
+        FOR ALL ENTRIES IN @it_acdoca
+        WHERE bukrs = @it_acdoca-rbukrs
+          AND belnr = @it_acdoca-belnr
+          AND gjahr = @it_acdoca-gjahr.
+
+      SELECT * FROM lfb1 INTO TABLE @DATA(it_lfb1)
+        FOR ALL ENTRIES IN @it_acdoca
+        WHERE lifnr = @it_acdoca-lifnr AND bukrs = @it_acdoca-rbukrs.
+
+      SELECT * FROM bseg INTO TABLE @DATA(it_bseg)
+        FOR ALL ENTRIES IN @it_acdoca
+        WHERE bukrs = @it_acdoca-rbukrs
+          AND belnr = @it_acdoca-belnr
+          AND gjahr = @it_acdoca-gjahr.
+    ENDIF.
+  ENDIF.
+
+  " If RAD4 and ACDOCA may be empty for vendor/company selection, we will gather via EKKO -> BSEG
+  IF rad4 = 'X'. "AND it_acdoca IS INITIAL.
+    SELECT * FROM ekko INTO TABLE @DATA(it_ekko_rad4)
+      WHERE bukrs IN @s_comp
+        AND lifnr IN @s_vendor.
+    " For each PO find corresponding BSEG entries (payment entries)
+    LOOP AT it_ekko_rad4 INTO DATA(wa_ekko_rad4).
+      SELECT * FROM bseg INTO TABLE @DATA(temp_bseg_rad4)
+        WHERE ebeln = @wa_ekko_rad4-ebeln
+          AND lifnr = @wa_ekko_rad4-lifnr
+          AND bukrs = @wa_ekko_rad4-bukrs
+          AND gjahr IN @s_year
+          AND h_blart = 'KA'      " as in your logic
+          AND koart   = 'K'
+          AND umskz   = 'F'.
+      IF temp_bseg_rad4 IS NOT INITIAL.
+        " Add each BSEG payment row into pseudo-acdoca-like processing later by appending into it_acdoca table?
+        " We'll create work entries directly into it_final below from temp_bseg_rad4.
+        LOOP AT temp_bseg_rad4 INTO DATA(wa_bseg_rad4).
+          CLEAR wa_final.
+          wa_final-comp_code = wa_bseg_rad4-bukrs.
+          wa_final-belnr     = wa_bseg_rad4-belnr.
+          wa_final-gjahr     = wa_bseg_rad4-gjahr.
+          wa_final-lifnr     = wa_bseg_rad4-lifnr.
+          wa_final-prctr     = wa_bseg_rad4-prctr.
+*          wa_final-projk     = wa_bseg_rad4-projk.
+          CALL FUNCTION 'CONVERSION_EXIT_ABPSP_OUTPUT'
+            EXPORTING
+              input  = wa_bseg_rad4-projk
+            IMPORTING
+              output = wa_final-wbs.
+*          wa_final-wbs     = wa_bseg_rad4-projk.
+          wa_final-augdt     = wa_bseg_rad4-augdt.
+          wa_final-augbl     = wa_bseg_rad4-augbl.
+          wa_final-hkont     = wa_bseg_rad4-hkont.
+          wa_final-amount    = wa_bseg_rad4-dmbtr.
+          wa_final-gl_ind    = wa_bseg_rad4-umskz.
+          " GL text
+          SELECT SINGLE txt50 INTO @wa_final-work FROM skat WHERE saknr = @wa_final-hkont AND spras = 'E'.
+          " Company
+          SELECT SINGLE butxt INTO @wa_final-comp_name FROM t001 WHERE bukrs = @wa_final-comp_code.
+          " Vendor name
+          SELECT SINGLE name1 INTO @wa_final-name1 FROM lfa1 WHERE lifnr = @wa_final-lifnr.
+          " Project text
+          SELECT SINGLE ktext INTO @wa_final-project FROM cepct WHERE prctr = @wa_final-prctr AND spras = 'E'.
+          " Reference & date
+          SELECT SINGLE xblnr, budat INTO (@wa_final-xblnr, @wa_final-bill_date)
+            FROM bkpf
+            WHERE bukrs = @wa_final-comp_code
+              AND belnr = @wa_final-belnr
+              AND gjahr = @wa_final-gjahr.
+          " MSME
+          SELECT SINGLE mindk INTO @wa_final-mindk FROM lfb1 WHERE lifnr = @wa_final-lifnr AND bukrs = @wa_final-comp_code.
+          IF wa_final-mindk IS INITIAL.
+            wa_final-msme = 'Not Registered'.
+          ELSE.
+            wa_final-msme = 'Registered'.
+          ENDIF.
+          wa_final-vendor_code = wa_bseg_rad4-lifnr.
+          wa_final-adv_bill = 'BILL'.
+          IF wa_final-augbl IS INITIAL AND wa_final-augdt IS INITIAL.
+            wa_final-op_clr = 'Open'.
+          ELSE.
+            wa_final-op_clr = 'Cleared'.
+          ENDIF.
+          APPEND wa_final TO it_final.
+          CLEAR wa_final.
+        ENDLOOP.
+      ENDIF.
+    ENDLOOP.
+  ENDIF.
+
+  IF rad3 EQ 'X'.    "For Partial document
+
+    SELECT * FROM bkpf INTO TABLE @DATA(it_bkpf_par)
+*      FOR ALL ENTRIES IN @it_acdoca_par
+      WHERE bukrs IN @s_comp
+*        AND belnr = @it_acdoca_par-rebzg
+      AND budat IN @s_post
+        AND gjahr IN @s_year.
+
+    SELECT * FROM acdoca INTO TABLE @DATA(it_acdoca_par)
+      FOR ALL ENTRIES IN @it_bkpf_par
+      WHERE rbukrs IN @s_comp
+*        AND budat  IN @s_post
+        AND gjahr  EQ @it_bkpf_par-gjahr
+        AND lifnr  IN @s_vendor
+      AND rebzg = @it_bkpf_par-belnr
+         AND rebzt EQ 'Z'
+         AND blart EQ 'KZ'.
+
+    SELECT * FROM lfa1 INTO TABLE @DATA(it_lfa1_par)
+ FOR ALL ENTRIES IN @it_acdoca_par
+ WHERE lifnr = @it_acdoca_par-lifnr.
+
+    SELECT * FROM t001 INTO TABLE @DATA(it_t001_par)
+      FOR ALL ENTRIES IN @it_acdoca_par
+      WHERE bukrs = @it_acdoca_par-rbukrs.
+
+    SELECT * FROM skat INTO TABLE @DATA(it_skat_par)
+      FOR ALL ENTRIES IN @it_acdoca_par
+      WHERE saknr = @it_acdoca_par-racct AND spras = 'E'.
+
+    SELECT * FROM cepct INTO TABLE @DATA(it_cepct_par)
+      FOR ALL ENTRIES IN @it_acdoca_par
+      WHERE prctr = @it_acdoca_par-prctr AND spras = 'E'.
+
+
+    SELECT * FROM lfb1 INTO TABLE @DATA(it_lfb1_par)
+      FOR ALL ENTRIES IN @it_acdoca_par
+      WHERE lifnr = @it_acdoca_par-lifnr AND bukrs = @it_acdoca_par-rbukrs.
+
+    SELECT * FROM bseg INTO TABLE @DATA(it_bseg_par)
+      FOR ALL ENTRIES IN @it_acdoca_par
+      WHERE bukrs = @it_acdoca_par-rbukrs
+        AND belnr = @it_acdoca_par-rebzg
+        AND gjahr = @it_acdoca_par-gjahr.
+
+
+    LOOP AT it_acdoca_par INTO DATA(wa_acdoca_par).
+
+      CLEAR wa_final.
+      wa_final-comp_code = wa_acdoca_par-rbukrs.
+      wa_final-belnr     = wa_acdoca_par-rebzg.
+      wa_final-pay_doc_no     = | { wa_acdoca_par-belnr ALPHA = OUT }|.
+      wa_final-pay_doc_date     = wa_acdoca_par-budat.
+      wa_final-gjahr     = wa_acdoca_par-gjahr.
+      wa_final-lifnr     = wa_acdoca_par-lifnr.
+
+      wa_final-gl_ind    = wa_acdoca_par-umskz.
+
+      READ TABLE it_bseg_par INTO DATA(wa_bseg_par) WITH KEY bukrs = wa_acdoca_par-rbukrs belnr = wa_acdoca_par-rebzg gjahr = wa_acdoca_par-gjahr.
+      IF sy-subrc = 0.
+        wa_final-prctr = wa_bseg_par-prctr.
+        SHIFT wa_final-prctr LEFT DELETING LEADING '0'.
+        wa_final-wbs   = wa_bseg_par-kostl.
+        IF wa_final-wbs IS INITIAL.
+          wa_final-wbs = wa_bseg_par-projk.
+          CALL FUNCTION 'CONVERSION_EXIT_ABPSP_OUTPUT'
+            EXPORTING
+              input  = wa_final-wbs
+            IMPORTING
+              output = wa_final-wbs.
+        ENDIF.
+      ENDIF.
+      wa_final-augbl = wa_acdoca_par-augbl.
+      wa_final-amount = wa_acdoca_par-hsl.
+      IF wa_final-augbl IS INITIAL.
+        wa_final-op_clr = 'Open'.
+      ELSE.
+        wa_final-op_clr = 'Cleared'.
+      ENDIF.
+
+      READ TABLE it_lfa1_par INTO DATA(wa_lfa1_par) WITH KEY lifnr = wa_acdoca_par-lifnr.
+      IF sy-subrc = 0.
+        wa_final-name1 = wa_lfa1_par-name1.
+      ENDIF.
+      READ TABLE it_t001_par INTO DATA(wa_t001_par) WITH KEY bukrs = wa_acdoca_par-rbukrs.
+      IF sy-subrc = 0.
+        wa_final-comp_name = wa_t001_par-butxt.
+      ENDIF.
+
+      READ TABLE it_skat_par INTO DATA(wa_skat_par) WITH KEY saknr = wa_acdoca_par-racct.
+      IF sy-subrc = 0.
+        wa_final-work = wa_skat_par-txt50.
+      ENDIF.
+
+      READ TABLE it_cepct_par INTO DATA(wa_cepct_par) WITH KEY prctr = wa_final-prctr.
+      IF sy-subrc = 0.
+        wa_final-project = wa_cepct_par-ktext.
+      ENDIF.
+
+      READ TABLE it_bkpf_par INTO DATA(wa_bkpf_par) WITH KEY bukrs = wa_acdoca_par-rbukrs belnr = wa_acdoca_par-rebzg gjahr = wa_acdoca_par-gjahr.
+      IF sy-subrc = 0.
+        wa_final-bill_date = wa_bkpf_par-budat.
+        wa_final-xblnr = wa_bkpf_par-xblnr.
+
+        READ TABLE it_lfb1_par INTO DATA(wa_lfb1_par) WITH KEY lifnr = wa_acdoca_par-lifnr bukrs = wa_acdoca_par-rbukrs.
+        IF sy-subrc = 0.
+          wa_final-mindk = wa_lfb1_par-mindk.
+          IF wa_final-mindk IS INITIAL.
+            wa_final-msme = 'Not Registered'.
+          ELSE.
+            wa_final-msme = 'Registered'.
+          ENDIF.
+        ENDIF.
+      ENDIF.
+
+      APPEND wa_final TO it_final.
+
+    ENDLOOP.
+
+    DATA(lt_final_tmp) = it_final.
+    SORT lt_final_tmp BY lifnr belnr bill_date.
+    DELETE ADJACENT DUPLICATES FROM lt_final_tmp COMPARING  lifnr belnr bill_date.
+    LOOP AT lt_final_tmp INTO DATA(ls_temp).
+
+      SELECT SINGLE rbukrs , belnr , gjahr , hsl FROM acdoca INTO @DATA(l_acdoca) WHERE belnr = @ls_temp-belnr
+                                                                                           AND lifnr =  @ls_temp-lifnr
+                                                                                           AND budat =  @ls_temp-bill_date.
+      IF sy-subrc IS INITIAL.
+
+        ls_temp-bill_amt = l_acdoca-hsl.
+        CLEAR:  ls_temp-pay_doc_date ,  ls_temp-pay_doc_no ,  ls_temp-amount .
+        APPEND ls_temp TO it_final.
+      ENDIF.
+
+
+    ENDLOOP.
+    SORT it_final BY belnr pay_doc_no ASCENDING.
+    DATA: lv_amt_p TYPE string.
+    DATA: lv_index TYPE sy-tabix.
+
+**    READ TABLE it_final INTO DATA(gs_prev) INDEX 1.
+**    IF sy-subrc = 0.
+**
+**      LOOP AT it_final INTO DATA(gs_curr) FROM 2.
+**        IF gs_prev-bill_amt LT 0.
+**          gs_prev-bill_amt = gs_prev-bill_amt * -1.
+**
+**        ENDIF.
+**        IF sy-tabix EQ '2'.
+**          gs_curr-clear_amt = gs_prev-bill_amt - gs_curr-amount.
+**        ELSE.
+**          gs_curr-clear_amt = gs_prev-clear_amt - gs_curr-amount.
+**        ENDIF.
+**
+**
+**        MODIFY it_final FROM gs_curr INDEX sy-tabix.
+**
+**        gs_prev = gs_curr.
+**
+**      ENDLOOP.
+**    ENDIF.
+
+*  LOOP AT IT_FINAL INTO DATA(GS_FIN1).
+*     lv_index = sy-tabix + 1.
+*    READ TABLE IT_FINAL INTO DATA(GS_FINAL) INDEX 1.
+*    LV_AMT_P = GS_FINAL-bill_amt.
+*      READ TABLE IT_FINAL INTO DATA(GS_FIN) INDEX LV_INDEX.
+*      GS_FINAL-bill_amt = LV_AMT_P - GS_FIN-amount.
+*  ENDLOOP.
+
+  ENDIF.
+
+
+
+
+*ENDIF.
+  "------------------------------------------------------------
+  " Process standard ACDOCA rows (if any)
+  "------------------------------------------------------------
+  IF rad4 IS INITIAL AND rad3 IS INITIAL .
+    LOOP AT it_acdoca INTO DATA(wa_acdoca).
+      CLEAR wa_final.
+      wa_final-comp_code = wa_acdoca-rbukrs.
+      wa_final-belnr     = wa_acdoca-belnr.
+      wa_final-gjahr     = wa_acdoca-gjahr.
+      wa_final-lifnr     = wa_acdoca-lifnr.
+      wa_final-bill_date = wa_acdoca-budat.
+      wa_final-gl_ind    = wa_acdoca-umskz.
+
+      " read related BSEG (if prefetched)
+      READ TABLE it_bseg INTO DATA(wa_bseg) WITH KEY bukrs = wa_acdoca-rbukrs belnr = wa_acdoca-belnr gjahr = wa_acdoca-gjahr.
+      IF sy-subrc = 0.
+        wa_final-prctr = wa_bseg-prctr.
+        " use kostl or projk as wbs
+        wa_final-wbs = wa_bseg-kostl.
+        IF wa_final-wbs IS INITIAL.
+          wa_final-wbs = wa_bseg-projk.
+          CALL FUNCTION 'CONVERSION_EXIT_ABPSP_OUTPUT'
+            EXPORTING
+              input  = wa_final-wbs
+            IMPORTING
+              output = wa_final-wbs.
+        ENDIF.
+      ENDIF.
+
+      " Handle vendor (K) & retention (RE) / KR logic from ACDOCA
+      IF wa_acdoca-koart = 'K' AND wa_acdoca-blart = 'KR'.
+        wa_final-augbl = wa_acdoca-augbl.
+        wa_final-amount = wa_acdoca-hsl.
+        IF wa_final-augbl IS INITIAL.
+          wa_final-op_clr = 'Open'.
+        ELSE.
+          wa_final-op_clr = 'Cleared'.
+        ENDIF.
+      ENDIF.
+
+      IF wa_acdoca-koart = 'K' AND wa_acdoca-blart = 'RE'.
+        wa_final-augbl = wa_acdoca-augbl.
+        wa_final-amount = wa_acdoca-hsl.
+        " Open / Retention / Cleared logic
+        IF wa_final-augbl IS INITIAL AND wa_acdoca-rebzg IS INITIAL AND wa_acdoca-umskz IS INITIAL.
+          wa_final-op_clr = 'Open'.
+          wa_final-status = '1'.
+        ELSEIF wa_final-augbl IS INITIAL AND wa_acdoca-rebzg IS INITIAL AND wa_acdoca-umskz IS NOT INITIAL.
+          wa_final-op_clr = 'Open'.
+          wa_final-status = '1'.
+        ELSEIF wa_final-augbl IS NOT INITIAL AND wa_acdoca-rebzg IS INITIAL AND wa_acdoca-umskz IS INITIAL.
+          wa_final-op_clr = 'Cleared'.
+          wa_final-status = '3'.
+        ENDIF.
+      ENDIF.
+
+      wa_final-adv_bill = 'Bill'.
+
+      " trim leading zeros for profit center if any
+      SHIFT wa_final-prctr LEFT DELETING LEADING '0'.
+
+      " Read master-data from prefetched internal tables
+      READ TABLE it_lfa1 INTO DATA(wa_lfa1) WITH KEY lifnr = wa_acdoca-lifnr.
+      IF sy-subrc = 0.
+        wa_final-name1 = wa_lfa1-name1.
+      ENDIF.
+
+      READ TABLE it_t001 INTO DATA(wa_t001) WITH KEY bukrs = wa_acdoca-rbukrs.
+      IF sy-subrc = 0.
+        wa_final-comp_name = wa_t001-butxt.
+      ENDIF.
+
+      READ TABLE it_skat INTO DATA(wa_skat) WITH KEY saknr = wa_acdoca-racct.
+      IF sy-subrc = 0.
+        wa_final-work = wa_skat-txt50.
+      ENDIF.
+
+      " fetch first matching CEPCT entry (if any)
+      READ TABLE it_cepct INTO DATA(wa_cepct) INDEX 1.
+      IF sy-subrc = 0.
+        wa_final-project = wa_cepct-ktext.
+      ENDIF.
+
+      READ TABLE it_bkpf INTO DATA(wa_bkpf) WITH KEY bukrs = wa_acdoca-rbukrs belnr = wa_acdoca-belnr gjahr = wa_acdoca-gjahr.
+      IF sy-subrc = 0.
+        wa_final-xblnr = wa_bkpf-xblnr.
+      ENDIF.
+
+      READ TABLE it_lfb1 INTO DATA(wa_lfb1) WITH KEY lifnr = wa_acdoca-lifnr bukrs = wa_acdoca-rbukrs.
+      IF sy-subrc = 0.
+        wa_final-mindk = wa_lfb1-mindk.
+        IF wa_final-mindk IS INITIAL.
+          wa_final-msme = 'Not Registered'.
+        ELSE.
+          wa_final-msme = 'Registered'.
+        ENDIF.
+      ENDIF.
+
+      " Append based on radio selection logic
+      IF rad1 = 'X' .
+        IF wa_final-op_clr IS NOT INITIAL AND wa_final-gl_ind IS INITIAL.
+          APPEND wa_final TO it_final.
+        ENDIF.
+      ELSEIF rad2 = 'X'.
+        IF wa_final-gl_ind IS NOT INITIAL AND wa_acdoca-awref_rev = '' AND wa_acdoca-augbl = '' AND
+           ( wa_acdoca-blart = 'KR' OR wa_acdoca-blart = 'RE' ).
+          APPEND wa_final TO it_final.
+        ENDIF.
+      ELSEIF rad3 = 'X'.
+        " rad3 logic not specified explicitly — include all by default (or implement your own)
+        APPEND wa_final TO it_final.
+      ELSEIF rad4 = 'X'.
+******        " RAD4: If PO exists, enrich/payments already handled earlier for case where it_acdoca initial.
+******        " If we are processing ACDOCA rows and still want to include RAD4 behavior:
+******        "  - attempt to get PO for this vendor/company and then fetch BSEG payment row (if not already mapped)
+******        SELECT SINGLE ebeln INTO @DATA(lv_ebeln) FROM ekko WHERE lifnr = @wa_acdoca-lifnr AND bukrs = @wa_acdoca-rbukrs.
+******        IF lv_ebeln IS NOT INITIAL.
+******          SELECT SINGLE prctr, projk, belnr, augdt, augbl, hkont, lifnr, bukrs, dmbtr
+******            INTO (@wa_final-prctr, @wa_final-wbs, @wa_final-belnr, @wa_final-augdt, @wa_final-augbl,
+******                  @wa_final-hkont, @wa_final-vendor_code, @wa_final-comp_code, @wa_final-amount)
+******            FROM bseg
+******            WHERE ebeln = @lv_ebeln
+******              AND lifnr = @wa_acdoca-lifnr
+******              AND gjahr = @wa_acdoca-gjahr
+******              AND h_blart = 'KA'
+******              AND koart   = 'K'
+******              AND umskz   = 'F'.
+******          " If BSEG select succeeded, fields overwritten above; else fallback to ACDOCA-based data
+******        ENDIF.
+******
+******        " Fill common fields (company, vendor name, gl text etc) from master tables (if not already)
+******        IF wa_final-comp_name IS INITIAL.
+******          READ TABLE it_t001 INTO wa_t001 WITH KEY bukrs = wa_final-comp_code.
+******          IF sy-subrc = 0.
+******            wa_final-comp_name = wa_t001-butxt.
+******          ENDIF.
+******        ENDIF.
+******
+******        IF wa_final-name1 IS INITIAL.
+******          READ TABLE it_lfa1 INTO wa_lfa1 WITH KEY lifnr = wa_final-lifnr.
+******          IF sy-subrc = 0.
+******            wa_final-name1 = wa_lfa1-name1.
+******          ENDIF.
+******        ENDIF.
+******
+******        IF wa_final-work IS INITIAL AND wa_final-hkont IS NOT INITIAL.
+******          SELECT SINGLE txt50 INTO @wa_final-work FROM skat WHERE saknr = @wa_final-hkont AND spras = 'E'.
+******        ENDIF.
+******
+******        IF wa_final-project IS INITIAL AND wa_final-prctr IS NOT INITIAL.
+******          SELECT SINGLE ktext INTO @wa_final-project FROM cepct WHERE prctr = @wa_final-prctr AND spras = 'E'.
+******        ENDIF.
+******
+******        " Reference and bill date if unset
+******        IF wa_final-xblnr IS INITIAL OR wa_final-bill_date IS INITIAL.
+******          SELECT SINGLE xblnr, budat INTO (@wa_final-xblnr, @wa_final-bill_date)
+******            FROM bkpf
+******            WHERE bukrs = @wa_final-comp_code
+******              AND belnr = @wa_final-belnr
+******              AND gjahr = @wa_final-gjahr.
+******        ENDIF.
+******
+******        " MSME
+******        IF wa_final-msme IS INITIAL.
+******          SELECT SINGLE mindk INTO @wa_final-mindk FROM lfb1 WHERE lifnr = @wa_final-lifnr AND bukrs = @wa_final-comp_code.
+******          IF wa_final-mindk IS INITIAL.
+******            wa_final-msme = 'Not Registered'.
+******          ELSE.
+******            wa_final-msme = 'Registered'.
+******          ENDIF.
+******        ENDIF.
+******
+******        " Payment status
+******        IF wa_final-augbl IS INITIAL AND wa_final-augdt IS INITIAL.
+******          wa_final-op_clr = 'Open'.
+******        ELSE.
+******          wa_final-op_clr = 'Cleared'.
+******        ENDIF.
+******
+******        wa_final-adv_bill = 'Bill'.
+******
+******        " finally append
+******        APPEND wa_final TO it_final.
+      ENDIF.
+      CLEAR wa_final.
+    ENDLOOP. " it_acdoca
+  ENDIF.
+
+  IF rad1 EQ 'X'.
+    LOOP AT it_final ASSIGNING FIELD-SYMBOL(<lfs_fin>).
+      IF <lfs_fin> IS ASSIGNED.
+        SELECT SINGLE * FROM acdoca INTO  @DATA(ls_acdoca)
+    WHERE rbukrs EQ @<lfs_fin>-comp_code
+      AND gjahr  EQ @<lfs_fin>-gjahr
+      AND lifnr  EQ @<lfs_fin>-lifnr
+      AND rebzg = @<lfs_fin>-belnr
+       AND rebzt EQ 'Z'
+       AND blart EQ 'KZ'.
+        IF sy-subrc IS INITIAL.
+
+          DELETE it_final WHERE belnr = <lfs_fin>-belnr AND gjahr = <lfs_fin>-gjahr  AND comp_code = <lfs_fin>-comp_code.
+
+        ENDIF.
+      ENDIF.
+    ENDLOOP.
+  ENDIF.
+
+
+  """""""""' Colring a particular field
+  LOOP AT it_final INTO DATA(lst_final).
+    IF lst_final-op_clr EQ 'Open'.
+*      CLEAR gs_field.
+*      gs_field-fieldname = 'OP_CLR'.
+*      gs_field-color-col = 6.
+*      gs_field-color-int = 1.
+*      gs_field-color-inv = 1.
+*      APPEND gs_field TO lst_final-field_color.
+*      lst_final-status = 1.
+      lst_final-icon = '@0A@'.
+    ELSEIF lst_final-op_clr EQ 'Cleared'.
+*      CLEAR gs_field.
+*      gs_field-fieldname = 'OP_CLR'.
+*      gs_field-color-col = 5.
+*      gs_field-color-int = 1.
+*      gs_field-color-inv = 1.
+*      APPEND gs_field TO lst_final-field_color.
+*      lst_final-status = 3.
+      lst_final-icon = '@08@'.
+    ENDIF.
+    MODIFY it_final FROM lst_final.
+
+  ENDLOOP.
+
+
+
+  "------------------------------------------------------------
+  " ALV Field catalog & display
+  "------------------------------------------------------------
+  " ALV Field catalog & display
+  "------------------------------------------------------------
+  DATA : is_layout   TYPE  slis_layout_alv,
+         wa_fieldcat TYPE  slis_fieldcat_alv,
+         it_fieldcat TYPE  slis_t_fieldcat_alv.
+
+
+  " Now these PERFORM calls will compile fine
+  PERFORM build_fieldcat USING 'WORK'       'Nature of Work'.
+  PERFORM build_fieldcat USING 'COMP_CODE'  'Company Code'.
+  PERFORM build_fieldcat USING 'COMP_NAME'  'Company Name'.
+  PERFORM build_fieldcat USING 'PRCTR'      'Profit Center'.
+  PERFORM build_fieldcat USING 'LIFNR'      'Vendor Code'.
+  PERFORM build_fieldcat USING 'NAME1'      'Vendor Name'.
+  PERFORM build_fieldcat USING 'WBS'        'WBS / Cost Center'.
+
+  PERFORM build_fieldcat USING 'PROJECT'    'Project'.
+  IF  rad3 EQ 'X'.
+
+    PERFORM build_fieldcat USING 'BELNR'      'Inv Document No.'.
+  ELSE.
+    PERFORM build_fieldcat USING 'BELNR'      'Document'.
+  ENDIF.
+  IF rad2 = 'X' OR rad4 = 'X'.
+    PERFORM build_fieldcat USING 'GL_IND'    'Special GL Indicator'.
+  ENDIF.
+
+  IF rad3 EQ 'X'.
+    PERFORM build_fieldcat USING 'AMOUNT'     'Payment Amount'.
+  ELSE.
+    PERFORM build_fieldcat USING 'AMOUNT'     'Amount'.
+  ENDIF.
+  IF rad3 EQ 'X'.
+
+    PERFORM build_fieldcat USING 'PAY_DOC_NO'    'Payment Doc Number'.
+    PERFORM build_fieldcat USING 'PAY_DOC_DATE'  'Payment Doc Date'.
+    PERFORM build_fieldcat USING 'BILL_AMT'       'Bill Amount'.
+**    PERFORM build_fieldcat USING 'CLEAR_AMT'       'Closing Balance'.
+
+
+  ENDIF.
+*  PERFORM build_fieldcat USING 'GJAHR'      'Fiscal Year'.
+  PERFORM build_fieldcat USING 'ADV_BILL'   'Adv / Bill'.
+  PERFORM build_fieldcat USING 'XBLNR'      'Reff No.'.
+  PERFORM build_fieldcat USING 'BILL_DATE'  'Bill Date'.
+  PERFORM build_fieldcat USING 'MSME'       'MSME Status'.
+**  PERFORM build_fieldcat USING 'VENDOR_CODE' 'Vendor SAP Code'.
+*  PERFORM build_fieldcat USING 'OP_CLR'     'Payment Status'.
+*  PERFORM build_fieldcat USING 'STATUS'     'Payment Status'.
+  PERFORM build_fieldcat USING 'ICON'     'Payment Status'.
+
+*  is_layout-colwidth_optimize = 'X'.
+  is_layout-colwidth_optimize = 'X'.
+*  is_layout-lights_fieldname  = 'OP_CLR'.
+*  is_layout-coltab_fieldname  = 'FIELD_COLOR'.
+****  is_layout-lights_fieldname  = 'STATUS'.
+*  is_layout-expand_fieldname  = 'STATUS'.
+
+  CALL FUNCTION 'REUSE_ALV_GRID_DISPLAY'
+    EXPORTING
+      is_layout     = is_layout
+      it_fieldcat   = it_fieldcat
+*     IS_LAYOUT_LVC = iS_LAYOUT
+*     IT_FIELDCAT_LVC                   = iT_FIELDCAT
+    TABLES
+      t_outtab      = it_final
+    EXCEPTIONS
+      program_error = 1
+      OTHERS        = 2.
+
+
+
+FORM build_fieldcat USING p_field p_text.
+  IF p_field EQ 'STATUS'.
+    wa_fieldcat-icon = 'X'.
+    wa_fieldcat-seltext_s = p_text.
+  ENDIF.
+  wa_fieldcat-fieldname = p_field.
+  wa_fieldcat-reptext_ddic = p_text.
+  wa_fieldcat-tabname   = 'IT_FINAL'.
+*  wa_fieldcat-seltext = p_text.
+  wa_fieldcat-seltext_m = p_text.
+  APPEND wa_fieldcat TO it_fieldcat.
+  CLEAR wa_fieldcat.
+
+
+ENDFORM.

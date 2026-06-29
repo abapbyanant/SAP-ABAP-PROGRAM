@@ -1,0 +1,154 @@
+*&---------------------------------------------------------------------*
+*& Report ZBCRO_LIST_ROLES
+*&---------------------------------------------------------------------*
+************************************************************************
+* OBJECT ID               :BCRO_9
+* PROGRAM TITLE   : ZBCRO_LIST_ROLES
+* MODULE                  : BASIS
+* PROGRAM TYPE    :EXECUTEABLE
+* INPUT                       :
+* OUTPUT: program for list of roles and description
+* with creation by,creation date,creation time, change date, change time and change by details
+* CREATED BY          : GURINDER S SARAN
+* CREATION DATE   : 13.08.2025
+*-----------------------------------------------------------------------------------------------------------
+* DESCRIPTION         : Report ZBCRO_LIST_ROLES
+*&---------------------------------------------------------------------*
+*
+*&---------------------------------------------------------------------*
+REPORT ZBCRO_LIST_ROLES NO STANDARD PAGE HEADING.
+TABLES : agr_define.
+TYPE-POOLS: slis.
+* Data types
+TYPES: BEGIN OF ty_role_info,
+         agr_name     TYPE agr_define-agr_name,
+         stext(30)  TYPE c,
+         create_usr   TYPE agr_define-create_usr,
+         create_dat   TYPE agr_define-create_dat,
+         create_tim TYPE agr_define-create_tim,
+         change_usr TYPE agr_define-change_usr,
+         change_dat TYPE agr_define-change_dat,
+         change_tim TYPE agr_define-change_tim,
+       END OF ty_role_info.
+*
+DATA: it_roles TYPE STANDARD TABLE OF ty_role_info,
+      wa_role  TYPE ty_role_info.
+
+* ALV variables
+DATA: gt_fieldcat TYPE slis_t_fieldcat_alv,
+      gs_fieldcat TYPE slis_fieldcat_alv,
+      gs_layout   TYPE slis_layout_alv.
+
+* Parameters
+PARAMETERS: p_lang TYPE sylangu DEFAULT 'EN'.    "sy-langu.
+SELECT-OPTIONS: s_role FOR agr_define-agr_name,
+                s_crt  FOR agr_define-create_dat,
+                s_cht  FOR agr_define-change_dat.
+
+START-OF-SELECTION.
+*CHECK TCODE AUTHRORIZATION
+*AUTHORITY-CHECK OBJECT 'ZHSL'
+*   ID 'TCD' FIELD 'ZTCDBCR9'.
+*  IF sy-subrc <> 0.
+*    MESSAGE e398(00) WITH 'You do not have authorization'.
+*  ENDIF.
+  PERFORM get_data.
+  PERFORM display_data.
+
+*---------------------------------------------------------------------*
+*       FORM get_data                                                 *
+*---------------------------------------------------------------------*
+FORM get_data.
+DATA: lt_define TYPE STANDARD TABLE OF agr_define,
+      ls_agr_define TYPE agr_define,
+      lt_texts TYPE STANDARD TABLE OF agr_texts,
+      ls_texts TYPE agr_texts.
+
+  " Step 1: Get all roles
+  SELECT * FROM agr_define INTO TABLE @lt_define
+    WHERE agr_name IN @s_role AND
+          create_dat IN @s_crt AND
+          change_dat IN @s_cht.
+
+
+  IF lt_define IS INITIAL.
+    MESSAGE 'No roles found in AGR_DEFINE.' TYPE 'I'.
+    EXIT.
+  ENDIF.
+
+  " Step 2: Get role descriptions
+  SELECT * FROM agr_texts INTO TABLE @lt_texts
+    FOR ALL ENTRIES IN @lt_define
+    WHERE agr_name = @lt_define-agr_name
+      AND spras   = @p_lang.
+
+  SORT lt_texts BY agr_name.
+
+  " Step 3: Build final internal table
+  LOOP AT lt_define INTO ls_agr_define.
+    CLEAR wa_role.
+    wa_role-agr_name     = ls_agr_define-agr_name.
+    wa_role-create_usr   = ls_agr_define-create_usr.
+    wa_role-create_dat   = ls_agr_define-create_dat.
+    wa_role-create_tim = ls_agr_define-create_tim.
+    wa_role-change_usr   = ls_agr_define-change_usr.
+    wa_role-change_dat   = ls_agr_define-change_dat.
+    wa_role-change_tim = ls_agr_define-change_tim.
+
+    READ TABLE lt_texts INTO DATA(wa_text)
+      WITH KEY agr_name = ls_agr_define-agr_name BINARY SEARCH.
+    IF sy-subrc = 0.
+      wa_role-stext  = wa_text-text.
+    ELSE.
+      wa_role-stext  = 'No description'.
+    ENDIF.
+
+    APPEND wa_role TO it_roles.
+  ENDLOOP.
+
+ENDFORM.
+
+*---------------------------------------------------------------------*
+*       FORM display_data                                             *
+*---------------------------------------------------------------------*
+FORM display_data.
+
+  PERFORM build_fieldcat.
+
+  gs_layout-zebra = 'X'.
+  gs_layout-colwidth_optimize = 'X'.
+
+  CALL FUNCTION 'REUSE_ALV_GRID_DISPLAY'
+    EXPORTING
+      i_callback_program = sy-repid
+      is_layout          = gs_layout
+      it_fieldcat        = gt_fieldcat
+    TABLES
+      t_outtab           = it_roles.
+
+ENDFORM.
+
+*---------------------------------------------------------------------*
+*       FORM build_fieldcat                                           *
+*---------------------------------------------------------------------*
+FORM build_fieldcat.
+
+  CLEAR gt_fieldcat.
+
+  DEFINE add_field.
+    CLEAR gs_fieldcat.
+    gs_fieldcat-fieldname = &1.
+    gs_fieldcat-seltext_m = &2.
+    APPEND gs_fieldcat TO gt_fieldcat.
+  END-OF-DEFINITION.
+
+  add_field 'AGR_NAME'     'Role Name'.
+  add_field 'STEXT'        'Role Description'.
+  add_field 'CREATE_USR'   'Created By'.
+  add_field 'CREATE_DAT'   'Created On'.
+  add_field 'CREATE_TIM' 'Created Time'.
+  add_field 'CHANGE_USR'   'Changed By'.
+  add_field 'CHANGE_DAT'   'Changed On'.
+  add_field 'CHANGE_TIM' 'Changed Time'.
+
+ENDFORM.

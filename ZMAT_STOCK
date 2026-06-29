@@ -1,0 +1,707 @@
+*&---------------------------------------------------------------------*
+*& Report  ZMAT_STOCK
+*&
+*&---------------------------------------------------------------------*
+*&
+*&
+*&---------------------------------------------------------------------*
+
+REPORT ZMAT_STOCK.
+
+TABLES : MARA, MARC, MARD, MAKT.
+
+TYPES : BEGIN OF TY_MARA,
+          MATNR  TYPE MATNR,
+          MAKTX  TYPE MAKTX,
+          MTART  TYPE MTART,
+        END OF TY_MARA.
+DATA : IT_MARA TYPE STANDARD TABLE OF TY_MARA,
+       WA_MARA TYPE TY_MARA.
+
+TYPES : BEGIN OF TY_MARD,
+          MATNR  TYPE MATNR,
+          LABST  TYPE LABST,
+        END OF TY_MARD.
+DATA : IT_MARD TYPE STANDARD TABLE OF TY_MARD,
+       WA_MARD TYPE TY_MARD.
+
+TYPES : BEGIN OF TY_MARC,
+          MATNR  TYPE MATNR,
+          MABST  TYPE MABST,
+          EISBE  TYPE EISBE,
+        END OF TY_MARC.
+DATA : IT_MARC TYPE STANDARD TABLE OF TY_MARC,
+       WA_MARC TYPE TY_MARC.
+
+TYPES : BEGIN OF TY_FINAL,
+          MATNR  TYPE MATNR,
+          MAKTX  TYPE MAKTX,
+          MTART  TYPE MTART,
+          LABST  TYPE LABST,
+          MABST  TYPE MABST,
+          EISBE  TYPE EISBE,
+          FIELD_COLOR TYPE SLIS_T_SPECIALCOL_ALV,
+        END OF TY_FINAL.
+
+DATA : GT_FINAL TYPE STANDARD TABLE OF TY_FINAL,
+       GS_FINAL TYPE TY_FINAL.
+
+DATA : GT_FIELDCAT TYPE LVC_T_FCAT,  "SLIS_T_FIELDCAT_ALV,
+       GS_FIELDCAT TYPE LVC_S_FCAT,  "SLIS_FIELDCAT_ALV,
+       GS_LAYOUT   TYPE LVC_S_LAYO,  "SLIS_LAYOUT_ALV,
+       LV_CNT      TYPE NUMC2.
+
+DATA : GS_FIELD TYPE SLIS_SPECIALCOL_ALV.
+
+DATA: LV_SELECTED_FOLDER TYPE STRING,
+      LV_COMPLETE_PATH   TYPE CHAR256,
+      LV_TITULO          TYPE STRING.
+DATA: GS_EXCEL         TYPE OLE2_OBJECT,
+      GS_WBOOKLIST     TYPE OLE2_OBJECT,
+      GS_APPLICATION   TYPE OLE2_OBJECT,
+      GS_WBOOK         TYPE OLE2_OBJECT,
+      GS_ACTIVESHEET   TYPE OLE2_OBJECT,
+      GS_ACTIVEWORBOOK TYPE OLE2_OBJECT,
+      GS_CELL1         TYPE OLE2_OBJECT,
+      GS_CELL1_FROM    TYPE OLE2_OBJECT,
+      GS_CELL2_TO      TYPE OLE2_OBJECT,
+      GS_CELL2         TYPE OLE2_OBJECT,
+      GS_CELLS         TYPE OLE2_OBJECT,
+      GS_CELLS1        TYPE OLE2_OBJECT,
+      GS_FONTS         TYPE OLE2_OBJECT,
+      GS_COLOR         TYPE OLE2_OBJECT,
+      GS_MAPL          TYPE OLE2_OBJECT,
+      GS_MAP           TYPE OLE2_OBJECT,
+      GS_ENTIRECOL     TYPE OLE2_OBJECT,
+      GS_WORKSHEET     TYPE OLE2_OBJECT,
+      GS_COLUMNS       TYPE OLE2_OBJECT,
+      LO_INTERIOR      TYPE OLE2_OBJECT.
+
+SELECTION-SCREEN : BEGIN OF BLOCK B1 WITH FRAME TITLE TEXT-001.
+
+PARAMETERS:       P_PLANT    TYPE WERKS DEFAULT '1000' .
+PARAMETERS:       P_DATE     TYPE  SY-DATUM DEFAULT SY-DATUM.
+SELECT-OPTIONS:   S_MATNR    FOR MARA-MATNR .
+SELECT-OPTIONS:   S_MTART    FOR MARA-MTART .
+
+SELECTION-SCREEN : END OF BLOCK B1 .
+
+AT SELECTION-SCREEN OUTPUT.
+  LOOP AT SCREEN.
+    IF SCREEN-NAME EQ 'P_PLANT'.
+      SCREEN-INPUT = '0'.
+      MODIFY SCREEN.
+    ENDIF.
+    IF SCREEN-NAME EQ 'P_DATE'.
+      SCREEN-INPUT = '0'.
+      MODIFY SCREEN.
+    ENDIF.
+  ENDLOOP.
+
+START-OF-SELECTION.
+
+  SELECT MARA~MATNR
+         MAKT~MAKTX
+         MARA~MTART
+         INTO TABLE IT_MARA FROM MARA INNER JOIN MAKT ON MARA~MATNR = MAKT~MATNR
+         WHERE MARA~MATNR IN S_MATNR AND MTART IN S_MTART.
+
+  RANGES : R_MATNR FOR MARA-MATNR.
+  LOOP AT IT_MARA INTO WA_MARA.
+    R_MATNR-SIGN = 'I'.
+    R_MATNR-OPTION = 'EQ'.
+    R_MATNR-LOW = WA_MARA-MATNR.
+    APPEND R_MATNR.
+  ENDLOOP.
+
+
+*  SELECT  MATNR SUM( LABST ) AS LABST  INTO TABLE IT_MARD FROM MARD
+*                             WHERE MATNR IN R_MATNR AND WERKS = P_PLANT AND
+*                             LGORT IN ('RMS1' , 'RMS2', 'RMS3', 'RMS4' , 'RMS5', 'RMS6', 'RMS7')
+*                             GROUP BY  MATNR WERKS.
+*
+  SELECT MATNR MABST EISBE INTO TABLE IT_MARC FROM MARC
+                           FOR ALL ENTRIES IN IT_MARA
+                           WHERE MATNR = IT_MARA-MATNR AND WERKS = P_PLANT.
+
+  LOOP AT IT_MARA INTO WA_MARA.
+    GS_FINAL-MATNR = WA_MARA-MATNR.
+    GS_FINAL-MAKTX = WA_MARA-MAKTX.
+    GS_FINAL-MTART = WA_MARA-MTART.
+
+    SELECT  MATNR SUM( LABST ) INTO  WA_MARD FROM MARD
+                          WHERE MATNR = WA_MARA-MATNR AND "ERSDA = P_DATE AND
+                          WERKS = P_PLANT AND LGORT IN ('RMS1' , 'RMS2', 'RMS3', 'RMS4' , 'RMS5', 'RMS6', 'RMS7')
+                          GROUP BY WERKS MATNR.
+
+    ENDSELECT.
+    GS_FINAL-LABST = WA_MARD-LABST.
+
+
+*    READ TABLE IT_MARD INTO WA_MARD WITH KEY MATNR = WA_MARA-MATNR.
+*    IF SY-SUBRC = 0.
+*      GS_FINAL-LABST = WA_MARD-LABST.
+*    ENDIF.
+
+    READ TABLE IT_MARC INTO WA_MARC WITH KEY MATNR = WA_MARA-MATNR.
+    IF SY-SUBRC = 0.
+      GS_FINAL-MABST = WA_MARC-MABST.
+      GS_FINAL-EISBE = WA_MARC-EISBE.
+    ENDIF.
+
+
+    IF GS_FINAL-LABST NE 0 OR GS_FINAL-MABST NE 0 OR GS_FINAL-EISBE NE 0.
+
+      """""""""' Colring a particular field
+      IF GS_FINAL-MABST < GS_FINAL-LABST.
+        CLEAR GS_FIELD.
+        GS_FIELD-FIELDNAME = 'MABST'.
+        GS_FIELD-COLOR-COL = 3.
+        GS_FIELD-COLOR-INT = 1.
+        GS_FIELD-COLOR-INV = 1.
+        APPEND GS_FIELD TO GS_FINAL-FIELD_COLOR.
+      ENDIF.
+
+      IF GS_FINAL-EISBE > GS_FINAL-LABST.
+        CLEAR GS_FIELD.
+        GS_FIELD-FIELDNAME = 'EISBE'.
+        GS_FIELD-COLOR-COL = 6.
+        GS_FIELD-COLOR-INT = 1.
+        GS_FIELD-COLOR-INV = 0.
+        APPEND GS_FIELD TO GS_FINAL-FIELD_COLOR.
+      ENDIF.
+
+      SHIFT GS_FINAL-MATNR LEFT DELETING LEADING '0' .
+      APPEND GS_FINAL TO GT_FINAL.
+      CLEAR GS_FINAL.
+
+    ENDIF.
+
+  ENDLOOP.
+
+
+*  Fieldcatalog
+  CLEAR LV_CNT.
+  LV_CNT = LV_CNT + 1.
+  GS_FIELDCAT-COL_POS = LV_CNT.
+  GS_FIELDCAT-FIELDNAME = 'MATNR'.
+  GS_FIELDCAT-TABNAME = 'GT_FINAL'.
+  GS_FIELDCAT-COLTEXT = 'Material Code'.
+  APPEND GS_FIELDCAT TO GT_FIELDCAT.
+  CLEAR GS_FIELDCAT.
+
+  CLEAR LV_CNT.
+  LV_CNT = LV_CNT + 1.
+  GS_FIELDCAT-COL_POS = LV_CNT.
+  GS_FIELDCAT-FIELDNAME = 'MAKTX'.
+  GS_FIELDCAT-TABNAME = 'GT_FINAL'.
+  GS_FIELDCAT-COLTEXT = 'Material Description'.
+  APPEND GS_FIELDCAT TO GT_FIELDCAT.
+  CLEAR GS_FIELDCAT.
+
+  CLEAR LV_CNT.
+  LV_CNT = LV_CNT + 1.
+  GS_FIELDCAT-COL_POS = LV_CNT.
+  GS_FIELDCAT-FIELDNAME = 'MTART'.
+  GS_FIELDCAT-TABNAME = 'GT_FINAL'.
+  GS_FIELDCAT-COLTEXT = 'Material Type'.
+  APPEND GS_FIELDCAT TO GT_FIELDCAT.
+  CLEAR GS_FIELDCAT.
+
+  CLEAR LV_CNT.
+  LV_CNT = LV_CNT + 1.
+  GS_FIELDCAT-COL_POS = LV_CNT.
+  GS_FIELDCAT-FIELDNAME = 'LABST'.
+  GS_FIELDCAT-TABNAME = 'GT_FINAL'.
+  GS_FIELDCAT-COLTEXT = 'Stock Qty.'.
+  APPEND GS_FIELDCAT TO GT_FIELDCAT.
+  CLEAR GS_FIELDCAT.
+
+  CLEAR LV_CNT.
+  LV_CNT = LV_CNT + 1.
+  GS_FIELDCAT-COL_POS = LV_CNT.
+  GS_FIELDCAT-FIELDNAME = 'EISBE'.
+  GS_FIELDCAT-TABNAME = 'GT_FINAL'.
+  GS_FIELDCAT-COLTEXT = 'MIN. Qty.'.
+  APPEND GS_FIELDCAT TO GT_FIELDCAT.
+  CLEAR GS_FIELDCAT.
+
+  CLEAR LV_CNT.
+  LV_CNT = LV_CNT + 1.
+  GS_FIELDCAT-COL_POS = LV_CNT.
+  GS_FIELDCAT-FIELDNAME = 'MABST'.
+  GS_FIELDCAT-TABNAME = 'GT_FINAL'.
+  GS_FIELDCAT-COLTEXT = 'MAX. Qty.'.
+  APPEND GS_FIELDCAT TO GT_FIELDCAT.
+  CLEAR GS_FIELDCAT.
+
+
+
+  GS_LAYOUT-ZEBRA = 'X'.
+  GS_LAYOUT-CWIDTH_OPT = 'X'.
+  GS_LAYOUT-CTAB_FNAME = 'FIELD_COLOR'.
+
+
+  CALL FUNCTION 'REUSE_ALV_GRID_DISPLAY_LVC'
+   EXPORTING
+*   I_INTERFACE_CHECK                 = ' '
+*   I_BYPASSING_BUFFER                =
+*   I_BUFFER_ACTIVE                   =
+     I_CALLBACK_PROGRAM                = SY-REPID
+   I_CALLBACK_PF_STATUS_SET          = 'PF_STATUS'
+   I_CALLBACK_USER_COMMAND           = 'USER_COMMAND'
+*   I_CALLBACK_TOP_OF_PAGE            = ''
+*   I_CALLBACK_HTML_TOP_OF_PAGE       = ' '
+*   I_CALLBACK_HTML_END_OF_LIST       = ' '
+*   I_STRUCTURE_NAME                  =
+*   I_BACKGROUND_ID                   = ' '
+*   I_GRID_TITLE                      =
+*   I_GRID_SETTINGS                   =
+     IS_LAYOUT_LVC                     = GS_LAYOUT
+     IT_FIELDCAT_LVC                   = GT_FIELDCAT
+*   IT_EXCLUDING                      =
+*   IT_SPECIAL_GROUPS_LVC             =
+*   IT_SORT_LVC                       =
+*   IT_FILTER_LVC                     =
+*   IT_HYPERLINK                      =
+*   IS_SEL_HIDE                       =
+   I_DEFAULT                         = 'X'
+   I_SAVE                            = 'S'
+*   IS_VARIANT                        =
+*   IT_EVENTS                         =
+*   IT_EVENT_EXIT                     =
+*   IS_PRINT_LVC                      =
+*   IS_REPREP_ID_LVC                  =
+*   I_SCREEN_START_COLUMN             = 0
+*   I_SCREEN_START_LINE               = 0
+*   I_SCREEN_END_COLUMN               = 0
+*   I_SCREEN_END_LINE                 = 0
+*   I_HTML_HEIGHT_TOP                 =
+*   I_HTML_HEIGHT_END                 =
+*   IT_ALV_GRAPHICS                   =
+*   IT_EXCEPT_QINFO_LVC               =
+*   IR_SALV_FULLSCREEN_ADAPTER        =
+* IMPORTING
+*   E_EXIT_CAUSED_BY_CALLER           =
+*   ES_EXIT_CAUSED_BY_USER            =
+    TABLES
+      T_OUTTAB                          = GT_FINAL
+* EXCEPTIONS
+*   PROGRAM_ERROR                     = 1
+*   OTHERS                            = 2
+            .
+  IF SY-SUBRC <> 0.
+* Implement suitable error handling here
+  ENDIF.
+
+*PF-status code
+FORM PF_STATUS USING RT_EXTAB TYPE SLIS_T_EXTAB.
+  SET PF-STATUS  'ZMAT_STOCK' EXCLUDING RT_EXTAB.
+ENDFORM.
+
+* Code For User_Command
+FORM USER_COMMAND USING R_UCOMM LIKE SY-UCOMM
+                        RS_SELFIELD TYPE SLIS_SELFIELD.
+
+  CASE R_UCOMM.
+    WHEN '&DOWN'.
+      PERFORM EXCEL.
+
+  ENDCASE.
+
+ENDFORM.
+*&---------------------------------------------------------------------*
+*&      Form  EXCEL
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  -->  p1        text
+*  <--  p2        text
+*----------------------------------------------------------------------*
+FORM EXCEL .
+  IF GT_FINAL IS NOT INITIAL.
+
+    CALL METHOD CL_GUI_FRONTEND_SERVICES=>DIRECTORY_BROWSE
+      EXPORTING
+        WINDOW_TITLE    = LV_TITULO
+*       INITIAL_FOLDER  = 'D:\'
+      CHANGING
+        SELECTED_FOLDER = LV_SELECTED_FOLDER
+      EXCEPTIONS
+        CNTL_ERROR      = 1
+        ERROR_NO_GUI    = 2
+        OTHERS          = 3.
+    CHECK NOT LV_SELECTED_FOLDER IS INITIAL.
+
+
+    CREATE OBJECT GS_EXCEL 'EXCEL.APPLICATION'.
+    PERFORM F_ERROR_HANDLER.
+    "* Put Excel In front
+    SET PROPERTY OF GS_EXCEL 'Visible' = 0 .
+    PERFORM F_ERROR_HANDLER.
+    "* Create An Excel Workbook Object
+    GET PROPERTY OF GS_EXCEL 'Workbooks' = GS_WBOOKLIST .
+    PERFORM F_ERROR_HANDLER.
+    GET PROPERTY OF GS_WBOOKLIST 'Application' = GS_APPLICATION .
+    PERFORM F_ERROR_HANDLER.
+    SET PROPERTY OF GS_APPLICATION 'SheetsInNewWorkbook' = 1 .
+    PERFORM F_ERROR_HANDLER.
+    CALL METHOD OF
+        GS_WBOOKLIST
+        'Add'=
+        GS_WBOOK.
+    PERFORM F_ERROR_HANDLER.
+    GET PROPERTY OF GS_APPLICATION 'ActiveSheet' = GS_ACTIVESHEET .
+    PERFORM F_ERROR_HANDLER.
+
+**************************************************************
+*             Header Info.
+****************************************************************
+    CALL METHOD OF
+        GS_EXCEL
+        'Cells'  = GS_CELL1
+      EXPORTING
+        #1       = 1      "row
+        #2       = 1.     "col
+
+    CALL METHOD OF
+        GS_EXCEL
+        'Cells'  = GS_CELL2
+      EXPORTING
+        #1       = 3
+        #2       = 6.
+    CALL METHOD OF
+        GS_EXCEL
+        'Range'  = GS_CELLS
+      EXPORTING
+        #1       = GS_CELL1
+        #2       = GS_CELL2.
+
+    CALL METHOD OF
+        GS_CELLS
+        'Select'.
+    CALL METHOD OF
+        GS_CELLS
+        'Merge'.
+
+    SET PROPERTY OF GS_CELLS 'Value' = 'Material Stock Report' .
+*  ******************************************
+    CALL METHOD OF
+        GS_CELLS
+        'Select'.
+    CALL METHOD OF
+        GS_CELLS
+        'BorderAround'
+
+      EXPORTING
+        #1             = 1
+        #2             = 3.
+*  ******************************************
+
+    SET PROPERTY OF GS_CELLS 'HorizontalAlignment' = -4108 .
+
+    GET PROPERTY OF GS_CELL1 'interior' = GS_COLOR.
+    SET PROPERTY OF GS_COLOR 'Colorindex' = 44 .
+
+    GET PROPERTY OF GS_CELL1 'Font' = GS_FONTS.
+    SET PROPERTY OF GS_FONTS 'Bold' = 1.
+*  SET PROPERTY OF GS_FONTS 'Underline' = 2.
+    SET PROPERTY OF GS_FONTS 'Size' = '20'.
+*  CALL METHOD OF GS_CELL1 'Interior' = LO_INTERIOR.
+*  SET PROPERTY OF LO_INTERIOR 'Color' = 46823646.
+
+
+****************************************************************
+
+
+    CALL METHOD OF
+        GS_EXCEL
+        'Cells'  = GS_CELL1
+      EXPORTING
+        #1       = 4
+        #2       = 1.
+
+    SET PROPERTY OF GS_CELL1 'Value' = 'Material Code' .
+
+    SET PROPERTY OF GS_CELLS 'HorizontalAlignment' = -4108 .
+
+    GET PROPERTY OF GS_CELL1 'interior' = GS_COLOR.
+    SET PROPERTY OF GS_COLOR 'Colorindex' = 42 .
+    SET PROPERTY OF GS_CELL1 'WrapText' = 1.
+    """"""""""""""""""""""""""""""""""""""""""""""""""
+    CALL METHOD OF
+        GS_CELL1
+        'Select'.
+    CALL METHOD OF
+        GS_CELL1
+        'BorderAround'
+
+      EXPORTING
+        #1             = 1
+        #2             = 2.
+    """"""""""""""""""""""""""""""""""""""""""""""""""""""""
+
+    CALL METHOD OF
+        GS_EXCEL
+        'Cells'  = GS_CELL1
+      EXPORTING
+        #1       = 4
+        #2       = 2.
+
+    SET PROPERTY OF GS_CELL1 'Value' = 'Material Description' .
+
+    SET PROPERTY OF GS_CELLS 'HorizontalAlignment' = -4108 .
+
+    GET PROPERTY OF GS_CELL1 'interior' = GS_COLOR.
+    SET PROPERTY OF GS_COLOR 'Colorindex' = 42.
+    SET PROPERTY OF GS_CELL1 'WrapText' = 1.
+    """"""""""""""""""""""""""""""""""""""""""""""""""
+    CALL METHOD OF
+        GS_CELL1
+        'Select'.
+    CALL METHOD OF
+        GS_CELL1
+        'BorderAround'
+
+      EXPORTING
+        #1             = 1
+        #2             = 2.
+    """"""""""""""""""""""""""""""""""""""""""""""""""""""""
+
+    CALL METHOD OF
+        GS_EXCEL
+        'Cells'  = GS_CELL1
+      EXPORTING
+        #1       = 4
+        #2       = 3.
+
+    SET PROPERTY OF GS_CELL1 'Value' = 'Material Type' .
+
+    SET PROPERTY OF GS_CELLS 'HorizontalAlignment' = -4108 .
+
+    GET PROPERTY OF GS_CELL1 'interior' = GS_COLOR.
+    SET PROPERTY OF GS_COLOR 'Colorindex' = 42 .
+    SET PROPERTY OF GS_CELL1 'WrapText' = 1.
+    """"""""""""""""""""""""""""""""""""""""""""""""""
+
+    """"""""""""""""""""""""""""""""""""""""""""""""""
+    CALL METHOD OF
+        GS_CELL1
+        'Select'.
+    CALL METHOD OF
+        GS_CELL1
+        'BorderAround'
+
+      EXPORTING
+        #1             = 1
+        #2             = 2.
+    """"""""""""""""""""""""""""""""""""""""""""""""""""""""
+    CALL METHOD OF
+        GS_EXCEL
+        'Cells'  = GS_CELL1
+      EXPORTING
+        #1       = 4
+        #2       = 4.
+
+    SET PROPERTY OF GS_CELL1 'Value' = 'Stock Qty.' .
+
+    SET PROPERTY OF GS_CELLS 'HorizontalAlignment' = -4108 .
+
+    GET PROPERTY OF GS_CELL1 'interior' = GS_COLOR.
+    SET PROPERTY OF GS_COLOR 'Colorindex' = 42 .
+    SET PROPERTY OF GS_CELL1 'WrapText' = 1.
+    """"""""""""""""""""""""""""""""""""""""""""""""""
+
+    """"""""""""""""""""""""""""""""""""""""""""""""""
+    CALL METHOD OF
+        GS_CELL1
+        'Select'.
+    CALL METHOD OF
+        GS_CELL1
+        'BorderAround'
+
+      EXPORTING
+        #1             = 1
+        #2             = 2.
+    """"""""""""""""""""""""""""""""""""""""""""""""""""""""
+    CALL METHOD OF
+        GS_EXCEL
+        'Cells'  = GS_CELL1
+      EXPORTING
+        #1       = 4
+        #2       = 5.
+
+    SET PROPERTY OF GS_CELL1 'Value' = 'MIN Qty.' .
+
+    SET PROPERTY OF GS_CELLS 'HorizontalAlignment' = -4108 .
+
+    GET PROPERTY OF GS_CELL1 'interior' = GS_COLOR.
+    SET PROPERTY OF GS_COLOR 'Colorindex' = 42 .
+    SET PROPERTY OF GS_CELL1 'WrapText' = 1.
+    """"""""""""""""""""""""""""""""""""""""""""""""""
+
+    """"""""""""""""""""""""""""""""""""""""""""""""""
+    CALL METHOD OF
+        GS_CELL1
+        'Select'.
+    CALL METHOD OF
+        GS_CELL1
+        'BorderAround'
+
+      EXPORTING
+        #1             = 1
+        #2             = 2.
+    """"""""""""""""""""""""""""""""""""""""""""""""""""""""
+    CALL METHOD OF
+        GS_EXCEL
+        'Cells'  = GS_CELL1
+      EXPORTING
+        #1       = 4
+        #2       = 6.
+
+    SET PROPERTY OF GS_CELL1 'Value' = 'MAX Qty.' .
+
+    SET PROPERTY OF GS_CELLS 'HorizontalAlignment' = -4108 .
+
+    GET PROPERTY OF GS_CELL1 'interior' = GS_COLOR.
+    SET PROPERTY OF GS_COLOR 'Colorindex' = 42 .
+    SET PROPERTY OF GS_CELL1 'WrapText' = 1.
+    """"""""""""""""""""""""""""""""""""""""""""""""""
+
+    """"""""""""""""""""""""""""""""""""""""""""""""""
+    CALL METHOD OF
+        GS_CELL1
+        'Select'.
+    CALL METHOD OF
+        GS_CELL1
+        'BorderAround'
+
+      EXPORTING
+        #1             = 1
+        #2             = 2.
+    """"""""""""""""""""""""""""""""""""""""""""""""""""""""
+
+
+
+
+
+
+**************************************************
+    DATA : LV_ROW TYPE I,
+           LV_COL TYPE I.
+    LV_ROW  = 5.
+    LV_COL  = 1.
+
+    LOOP AT GT_FINAL INTO GS_FINAL.
+
+      PERFORM PRINT_DATA USING LV_ROW LV_COL GS_FINAL-MATNR.
+      LV_COL = LV_COL + 1.
+      PERFORM PRINT_DATA USING LV_ROW LV_COL GS_FINAL-MAKTX.
+      LV_COL = LV_COL + 1.
+      PERFORM PRINT_DATA USING LV_ROW LV_COL GS_FINAL-MTART.
+      LV_COL = LV_COL + 1.
+      PERFORM PRINT_DATA USING LV_ROW LV_COL GS_FINAL-LABST.
+      LV_COL = LV_COL + 1.
+      PERFORM PRINT_DATA_COLOR USING LV_ROW LV_COL GS_FINAL-EISBE.
+      LV_COL = LV_COL + 1.
+      PERFORM PRINT_DATA_COLOR USING LV_ROW LV_COL GS_FINAL-MABST.
+      LV_ROW = LV_ROW + 1.
+      LV_COL = 1.
+      CLEAR: GS_FINAL.
+    ENDLOOP.
+
+    CONCATENATE LV_SELECTED_FOLDER '\Testmat.XLS' INTO LV_COMPLETE_PATH.
+
+    CALL METHOD OF
+        GS_WBOOK
+        'SaveAs'
+
+      EXPORTING
+        #1       = LV_COMPLETE_PATH.
+    IF SY-SUBRC EQ 0.
+      MESSAGE 'File downloaded successfully' TYPE 'S'.
+    ELSE.
+      MESSAGE 'Error downloading the file' TYPE 'E'.
+    ENDIF.
+
+
+    CALL METHOD OF
+        GS_EXCEL
+        'QUIT'.
+    FREE OBJECT GS_WBOOKLIST.
+    FREE OBJECT GS_ACTIVESHEET.
+    FREE OBJECT GS_EXCEL.
+  ENDIF.
+ENDFORM.
+
+FORM F_ERROR_HANDLER .
+  IF SY-SUBRC <> 0.
+    WRITE: / 'OLE ERROR: RETURN CODE' , SY-SUBRC.
+    STOP.
+  ENDIF.
+ENDFORM.
+*&---------------------------------------------------------------------*
+*& Form print_data
+*&---------------------------------------------------------------------*
+*& text
+*&---------------------------------------------------------------------*
+*&      --> LV_ROW
+*&      --> LV_COL
+*&      --> LS_DATA_MATNR
+*&---------------------------------------------------------------------*
+FORM PRINT_DATA  USING    P_LV_ROW
+                          P_LV_COL
+                          P_LS_DATA_VAL.
+  CALL METHOD OF
+      GS_EXCEL
+      'Cells'  = GS_CELL1
+    EXPORTING
+      #1       = P_LV_ROW
+      #2       = P_LV_COL.
+  SET PROPERTY OF GS_CELL1 'Value' = P_LS_DATA_VAL .
+
+ENDFORM.
+
+*&---------------------------------------------------------------------*
+*& Form print_data
+*&---------------------------------------------------------------------*
+*& text
+*&---------------------------------------------------------------------*
+*&      --> LV_ROW
+*&      --> LV_COL
+*&      --> LS_DATA_MATNR
+*&---------------------------------------------------------------------*
+FORM PRINT_DATA_COLOR  USING    P_LV_ROW
+                                 P_LV_COL
+                                 P_LS_DATA_VAL.
+  CALL METHOD OF
+      GS_EXCEL
+      'Cells'  = GS_CELL1
+    EXPORTING
+      #1       = P_LV_ROW
+      #2       = P_LV_COL.
+  SET PROPERTY OF GS_CELL1 'Value' = P_LS_DATA_VAL .
+
+  IF P_LV_COL = 5 .
+    IF GS_FINAL-EISBE > GS_FINAL-LABST.
+
+      SET PROPERTY OF GS_CELLS 'HorizontalAlignment' = -4108 .
+      GET PROPERTY OF GS_CELL1 'interior' = GS_COLOR.
+      SET PROPERTY OF GS_COLOR 'Colorindex' = 3 .
+      SET PROPERTY OF GS_CELL1 'WrapText' = 1.
+    ENDIF.
+  ENDIF.
+
+  IF P_LV_COL = 6 .
+    IF GS_FINAL-MABST < GS_FINAL-LABST.
+      SET PROPERTY OF GS_CELLS 'HorizontalAlignment' = -4108 .
+      GET PROPERTY OF GS_CELL1 'interior' = GS_COLOR.
+      SET PROPERTY OF GS_COLOR 'Colorindex' = 6.
+      SET PROPERTY OF GS_CELL1 'WrapText' = 1.
+    ENDIF.
+  ENDIF.
+
+ENDFORM.
+
+
+" EXCEL

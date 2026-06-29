@@ -1,0 +1,111 @@
+************************************************************************
+* OBJECT ID               :BCRO_4
+* PROGRAM TITLE   : ZBCRO_UTILITY_QUOT_BY_PASS
+* MODULE                  : SD
+* PROGRAM TYPE    :EXECUTEABLE
+* INPUT                       :
+* OUTPUT                   : modify itsupport user details
+* CREATED BY          : GURINDER S SARAN
+* CREATION DATE   : 24.02.2025
+*-----------------------------------------------------------------------------------------------------------
+* DESCRIPTION         : Report ZBCRO_UTILITY_QUOT_BY_PASS
+
+*&---------------------------------------------------------------------*
+*
+*&---------------------------------------------------------------------*
+REPORT zbcro_utility_quot_by_pass LINE-SIZE 120 LINE-COUNT 40 .
+*define table work areas
+DATA wa_zquot_rel_st TYPE zquot_rel_st.
+DATA wa_zquot_rel_st1 TYPE zquot_rel_st1.
+DATA : T_zquot_rel_st TYPE TABLE OF zquot_rel_st,
+       T_zquot_rel_st1 TYPE TABLE OF zquot_rel_st1.
+data : g_cnt type i, g_date type sy-datum, g_time type sy-uzeit.
+
+PARAMETERS :p_werks TYPE  werks_d obligatory.
+PARAMETERS :p_VBELN TYPE  vbeln   obligatory.
+PARAMETERS modify(1) TYPE c.
+*start of selection event started
+START-OF-SELECTION.
+*CHECK TCODE AUTHRORIZATION
+AUTHORITY-CHECK OBJECT 'ZHSL'
+   ID 'TCD' FIELD 'ZTCDBCRUQUOT'.
+  IF sy-subrc <> 0.
+    MESSAGE e398(00) WITH 'You do not have authorization'.
+  ENDIF.
+clear g_cnt.
+SELECT * FROM zquot_rel_st INTO TABLE T_zquot_rel_st
+WHERE  werks = p_werks AND
+       vbeln = p_vbeln .
+
+
+IF sy-subrc <> 0.
+ MESSAGE 'DATA NOT FOUND IN ZQUOT_REL_ST' TYPE 'I'.
+ELSE.
+SELECT * FROM zquot_rel_st1 INTO TABLE T_zquot_rel_st1
+WHERE  vbeln = p_vbeln AND
+       werks = p_werks .
+IF sy-subrc <> 0.
+    MESSAGE 'DATA NOT FOUND IN ZQUOT_REL_ST1' TYPE 'I'.
+ELSE.
+    IF modify = 'X'.
+    MESSAGE 'DATA SUCESSFULLY FOUND FOR BY PASS FOR QUOT MODIFY-YES' TYPE 'I'.
+    ELSE.
+    MESSAGE 'DATA SUCESSFLLY FOUND FOR BY PASS QUOT' TYPE 'I'.
+    ENDIF.
+    g_cnt = 2.
+ENDIF.       "sy-subrc <> 0 inner
+
+ENDIF.       "sy-subrc <> 0 outer
+if g_cnt  = 2.
+IF modify = 'X'.
+g_date = sy-datum.
+g_time = sy-uzeit.
+*Bypass date and time
+*          zpp_dailylogs-date1 = sy-datum.
+*          zpp_dailylogs-time1 = sy-uzeit.
+LOOP AT  t_zquot_rel_st INTO wa_zquot_rel_st.
+ wa_zquot_rel_st-vp = 'APPROVE'.
+ wa_zquot_rel_st-vp_id = 'ITSUPPORT'.
+ wa_zquot_rel_st-vp_date = g_date.
+ wa_zquot_rel_st-vp_time = g_time.
+ wa_zquot_rel_st-old_vp = 'APPROVE'.
+
+ modify zquot_rel_st from wa_zquot_rel_st.
+ if sy-subrc = 0.
+   commit work.
+ else.
+   rollback work.
+ endif.
+ENDLOOP.
+MESSAGE 'ZQUOT_REL_ST UPDATED successfully'  TYPE 'I'.
+
+LOOP AT  t_zquot_rel_st1 INTO wa_zquot_rel_st1.
+
+wa_zquot_rel_st1-vp = 'APPROVE'.
+ wa_zquot_rel_st1-vp_id = 'ITSUPPORT'.
+ wa_zquot_rel_st1-vp_date = g_date.
+ wa_zquot_rel_st1-vp_time = g_time.
+ wa_zquot_rel_st1-old_vp = 'APPROVE'.
+
+ modify zquot_rel_st1 from wa_zquot_rel_st1.
+ if sy-subrc = 0.
+   commit work.
+ else.
+   rollback work.
+ endif.
+ENDLOOP.
+MESSAGE 'ZQUOT_REL_ST1 UPDATED successfully'  TYPE 'I'.
+
+ELSE.
+  MESSAGE 'QUOT BY PASS TESTED SUCCESSFULLY'  TYPE 'I'.
+
+ENDIF.                    "modify = 'X'
+endif.                    "g_cnt = 2
+clear : g_cnt,wa_zquot_rel_st,wa_zquot_rel_st1,g_date,g_time.
+refresh : T_zquot_rel_st,T_zquot_rel_st1.
+
+*end of selection event.
+END-OF-SELECTION.
+*top of page event started.
+TOP-OF-PAGE.
+*** The end of program

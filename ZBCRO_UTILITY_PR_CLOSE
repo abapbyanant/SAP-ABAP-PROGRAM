@@ -1,0 +1,229 @@
+*&---------------------------------------------------------------------*
+*& Report ZBCRO_UTILITY_PR_CLOSE
+*&---------------------------------------------------------------------*
+*&
+*&---------------------------------------------------------------------*
+REPORT ZBCRO_UTILITY_PR_CLOSE NO STANDARD PAGE HEADING.
+*&------------------------------------------------------------*
+*& Program Title     : MM PR Closure utility by gss as on 10.05.2026
+
+type-POOLs: slis.
+TABLES : eban.
+*** Structure Declaration
+TYPES: BEGIN OF ty_final,
+       BANFN TYPE eban-banfn,
+       BNFPO TYPE eban-bnfpo,
+       MATNR TYPE eban-MATNR,
+       WERKS TYPE eban-WERKS,
+       MENGE TYPE eban-MENGE,
+       MEINS TYPE eban-MEINS,
+       status TYPE c LENGTH 20,
+       END OF ty_final.
+
+DATA : it_eban TYPE TABLE OF eban,
+       it_eban1 TYPE TABLE OF eban.
+
+*****   Final Internal Table
+
+DATA: it_final TYPE TABLE OF ty_final,
+      it_final1 TYPE TABLE OF ty_final,
+      wa_final TYPE ty_final,
+      wa_final1 TYPE ty_final.
+
+*** Work Area Declaration
+DATA : wa_eban TYPE eban,
+       wa_eban1 TYPE eban,
+       wa_item TYPE bapieband.
+
+*** Local Variable Declaration
+DATA : lv_banfn TYPE eban-banfn,
+       lv_date TYPE sy-datum,
+       lv_days TYPE i.
+
+DATA: it_fcat TYPE slis_t_fieldcat_alv,
+      wa_fcat TYPE slis_fieldcat_alv.
+DATA: pdate TYPE p0001-begda,
+      cdate TYPE p0001-begda.
+DATA: wa_layout TYPE slis_layout_alv.
+
+
+SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME.
+     SELECT-OPTIONS : s_banfn FOR eban-banfn,
+                      s_bnfpo FOR eban-bnfpo,
+                      s_werks FOR eban-werks,
+                      s_bsart FOR eban-bsart.
+     SELECT-OPTIONS:   p_ernam FOR eban-ernam no-display.." no-EXTENSION." OBLIGATORY.
+ SELECT-OPTIONS:         p_date for sy-datum no-display.
+
+*
+   SELECTION-SCREEN END OF BLOCK b1.
+
+START-OF-SELECTION.
+PERFORM get_data.
+
+if it_eban is not initial.
+
+  PERFORM build_fieldcat_alv.
+  PERFORM display_fieldcat_alv.
+else.
+ MESSAGE 'No Data Found' TYPE 'I'.
+    EXIT.
+endif.
+end-of-selection.
+
+*&---------------------------------------------------------------------*
+*&      Form  GET_DATA
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  -->  p1        text
+*  <--  p2        text
+*----------------------------------------------------------------------*
+FORM GET_DATA .
+DATA: lv_answer TYPE c.
+SELECT * FROM eban INTO TABLE it_eban
+         WHERE banfn IN s_banfn and
+               bnfpo in s_bnfpo
+         AND   werks in s_werks
+
+*        AND   badat BETWEEN p_date-low AND lv_date
+*        AND   bsart in s_bsart
+*         AND   ernam = p_ernam
+*        AND   ernam in p_ernam
+         AND   ebakz NE 'X'.
+
+SORT it_eban ASCENDING BY banfn.
+if it_eban is not initial.
+
+CALL FUNCTION 'POPUP_TO_CONFIRM'
+  EXPORTING
+    titlebar              = 'Confirmation'
+    text_question         = 'Do you want to proceed?'
+    text_button_1         = 'Yes'
+    icon_button_1         = 'ICON_OKAY'
+    text_button_2         = 'No'
+    icon_button_2         = 'ICON_CANCEL'
+    default_button        = '1'
+    display_cancel_button = ''
+  IMPORTING
+    answer                = lv_answer.
+
+IF lv_answer = '1'.
+  MESSAGE 'User selected YES. Processing started..' TYPE 'I'.
+*************************************************************
+it_eban1 = it_eban.
+
+LOOP AT it_eban INTO wa_eban.
+
+READ TABLE it_eban1 INTO wa_eban1 WITH KEY BANFN = wa_eban-BANFN
+                                         BNFPO = wa_eban-BNFPO.
+   if wa_eban1-EBAKZ is INITIAL.
+
+        wa_eban1-EBAKZ = 'X'.
+        Modify eban FROM wa_eban1.
+   CLEAR : wa_item.
+ endif.
+endloop.
+
+LOOP AT it_eban INTO wa_eban.
+
+       wa_final-BANFN   =  wa_eban-banfn.
+       wa_final-BNFPO   =  wa_eban-bnfpo.
+       SHIFT wa_final-BNFPO  LEFT DELETING LEADING '0'.
+       wa_final-MATNR   =  wa_eban-matnr.
+       SHIFT wa_final-MATNR  LEFT DELETING LEADING '0'.
+       wa_final-WERKS   =  wa_eban-werks.
+       wa_final-MENGE   =  wa_eban-menge.
+       wa_final-MEINS   =  wa_eban-meins.
+
+       if wa_eban1-ebakz = 'X'.
+       wa_final-status  = 'PR Closed'.
+       else.
+       wa_final-status = 'Not Closed'.
+       endif.
+
+   append wa_final to it_final.
+   CLEAR: wa_final.
+
+ENDLOOP.
+************************************************************
+ELSE.
+  WRITE: / '.'.
+  MESSAGE 'User selected NO. Process cancelled..' TYPE 'I'.
+ENDIF.
+endif.
+ENDFORM.
+
+FORM BUILD_FIELDCAT_ALV .
+
+ wa_layout-colwidth_optimize = 'X'.
+
+  wa_fcat-fieldname = 'BANFN'.
+  wa_fcat-tabname = 'IT_FINAL'.
+  wa_fcat-no_zero = 'X'.
+  wa_fcat-col_pos = 1.
+  wa_fcat-seltext_m = 'Purchase Reqion No.'.
+  APPEND wa_fcat TO it_fcat.
+  CLEAR wa_fcat.
+
+  wa_fcat-fieldname = 'BNFPO'.
+  wa_fcat-tabname = 'IT_FINAL'.
+  wa_fcat-col_pos = 2.
+  wa_fcat-seltext_l = 'Requsion Item'.
+  APPEND wa_fcat TO it_fcat.
+  CLEAR wa_fcat.
+
+  wa_fcat-fieldname = 'MATNR'.
+  wa_fcat-tabname = 'IT_FINAL'.
+  wa_fcat-col_pos = 3.
+  wa_fcat-seltext_s = 'Material'.
+  APPEND wa_fcat TO it_fcat.
+  CLEAR wa_fcat.
+
+  wa_fcat-fieldname = 'WERKS'.
+  wa_fcat-tabname = 'IT_FINAL'.
+  wa_fcat-col_pos = 4.
+  wa_fcat-seltext_m = 'Plant'.
+  APPEND wa_fcat TO it_fcat.
+  CLEAR wa_fcat.
+
+  wa_fcat-fieldname = 'MENGE'.
+  wa_fcat-tabname = 'IT_FINAL'.
+  wa_fcat-col_pos = 5.
+  wa_fcat-seltext_m = 'Quantity'.
+  APPEND wa_fcat TO it_fcat.
+  CLEAR wa_fcat.
+
+  wa_fcat-fieldname = 'MEINS'.
+  wa_fcat-tabname = 'IT_FINAL'.
+  wa_fcat-col_pos = 6.
+  wa_fcat-seltext_m = 'UoM'.
+  APPEND wa_fcat TO it_fcat.
+  CLEAR wa_fcat.
+
+  wa_fcat-fieldname = 'STATUS'.
+  wa_fcat-tabname = 'IT_FINAL'.
+  wa_fcat-col_pos = 7.
+  wa_fcat-seltext_m = 'Status'.
+  APPEND wa_fcat TO it_fcat.
+  CLEAR wa_fcat.
+
+ENDFORM.
+
+FORM DISPLAY_FIELDCAT_ALV .
+
+CALL FUNCTION 'REUSE_ALV_GRID_DISPLAY'
+    EXPORTING
+      i_callback_program      = sy-cprog
+*      i_callback_user_command = 'USERCOMMAND'
+      is_layout               = wa_layout
+      it_fieldcat             = it_fcat
+*      it_events               = it_events
+    TABLES
+      t_outtab                = it_final
+    .
+  IF sy-subrc <> 0.
+* Implement suitable error handling here
+  ENDIF.
+*MESSAGE 'Above shown PRs are Closed' TYPE 'S'.
+ENDFORM.
